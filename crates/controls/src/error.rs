@@ -39,4 +39,8 @@ pub enum Error {
         index: usize,
         unit: String,
     },
+    #[error(
+        "page {page}, display control {index}: gray text scale {scale} is over the 127 its 7 bits hold"
+    )]
+    Scale { page: u16, index: usize, scale: u8 },
 }

@@ -19,6 +19,8 @@ const DATA: u8 = 0x10;
 const DATA_LEN: u16 = 0x0D;
 const TEXT: u8 = 0x11;
 const TEXT_LEN: u16 = 0x0D;
+const GRAY_TEXT: u8 = 0x16;
+const GRAY_TEXT_LEN: u16 = 0x0D;
 const PROGRESS: u8 = 0x23;
 const PROGRESS_LEN: u16 = 0x0D;
 
@@ -30,6 +32,9 @@ const NO_BORDER: u8 = 0x01;
 /// Bytes available for a data variable's unit string.
 const UNIT_MAX: usize = 11;
 
+/// The largest scale of a gray text, which takes 7 bits.
+pub const MAX_SCALE: u8 = 0x7F;
+
 /// A display control. Only the controls used so far are supported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -40,6 +45,9 @@ pub enum Display {
     Data(DataVar),
     /// "Text display" (`5A 11`): shows a text stored in VPs.
     Text(TextVar),
+    /// "DGUSII Text" (`5A 16`): shows a text stored in VPs with a gray
+    /// font, which smooths its edges.
+    GrayText(GrayTextVar),
     /// "Progress bar" (`5A 23`): fills a box in proportion to a VP.
     Progress(ProgressBar),
     /// A record read from a file that the types above do not model: a
@@ -63,6 +71,12 @@ impl From<DataVar> for Display {
 impl From<TextVar> for Display {
     fn from(text: TextVar) -> Self {
         Self::Text(text)
+    }
+}
+
+impl From<GrayTextVar> for Display {
+    fn from(text: GrayTextVar) -> Self {
+        Self::GrayText(text)
     }
 }
 
@@ -178,7 +192,8 @@ impl Default for DataVar {
     }
 }
 
-/// Alignment of a data variable around its position.
+/// Alignment of a data variable around its position, or of a gray text in
+/// its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, IntoPrimitive, TryFromPrimitive)]
 #[repr(u8)]
 pub enum Align {
@@ -259,6 +274,59 @@ impl Default for TextVar {
             fixed_width: false,
             char_spacing: 0,
             line_spacing: 0,
+        }
+    }
+}
+
+/// A gray text ("DGUSII Text", DWIN's guide §7.18): text stored from `vp`
+/// on, drawn inside `area` with the gray font of file `font`. The font's
+/// glyphs carry 16 or 256 levels of coverage, so their edges blend into
+/// the page. The font says which encoding the text is in. The display needs
+/// kernel V45 or later.
+///
+/// The default is a new editor control.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrayTextVar {
+    pub vp: u16,
+    /// Description pointer; see [`IconVar::sp`].
+    pub sp: Option<u16>,
+    pub popup_menu: bool,
+    /// The text box.
+    pub area: Area,
+    /// RGB565 text colour.
+    pub color: u16,
+    /// Maximum text length in bytes.
+    pub length: u16,
+    /// File number of the gray font.
+    pub font: u16,
+    /// The size the glyphs are drawn at, in sixteenths of the font's: 16
+    /// draws them as they are. At most [`MAX_SCALE`]. The editor shows it
+    /// as a percentage, `scale × 100 / 16`.
+    pub scale: u8,
+    /// Give each character its whole cell instead of fitting the spacing
+    /// to its shape, as [`TextVar::fixed_width`] does.
+    pub fixed_width: bool,
+    pub char_spacing: u8,
+    pub line_spacing: u8,
+    /// Right and centred alignment work for a single line only.
+    pub align: Align,
+}
+
+impl Default for GrayTextVar {
+    fn default() -> Self {
+        Self {
+            vp: 0,
+            sp: None,
+            popup_menu: false,
+            area: Area::default(),
+            color: 0,
+            length: 2,
+            font: 0,
+            scale: 16,
+            fixed_width: false,
+            char_spacing: 0,
+            line_spacing: 0,
+            align: Align::default(),
         }
     }
 }
@@ -417,6 +485,27 @@ impl Display {
                 r[30] = text.line_spacing;
                 r
             }
+            Display::GrayText(text) => {
+                if text.scale > MAX_SCALE {
+                    return Err(Error::Scale {
+                        page,
+                        index,
+                        scale: text.scale,
+                    });
+                }
+                let mut r = header(GRAY_TEXT, GRAY_TEXT_LEN, text.sp, text.popup_menu);
+                put_u16(&mut r, 6, text.vp);
+                text.area.top_left.write(&mut r, 8);
+                put_u16(&mut r, 12, text.color);
+                text.area.write(&mut r, 16);
+                put_u16(&mut r, 24, text.length);
+                put_u16(&mut r, 26, text.font);
+                r[28] = u8::from(text.fixed_width) << 7 | text.scale;
+                r[29] = text.char_spacing;
+                r[30] = text.line_spacing;
+                r[31] = text.align.into();
+                r
+            }
             Display::Progress(bar) => {
                 let mut r = header(PROGRESS, PROGRESS_LEN, bar.sp, false);
                 put_u16(&mut r, 6, bar.vp);
@@ -512,6 +601,28 @@ impl Display {
                 char_spacing: r[29],
                 line_spacing: r[30],
             }),
+            (GRAY_TEXT, GRAY_TEXT_LEN) => {
+                let area = Area::read(r, 16);
+                // The position is the box's top left corner, and bytes 14
+                // and 15 are unused.
+                if Point::read(r, 8) != area.top_left || r[14..16] != [0, 0] {
+                    return None;
+                }
+                Display::GrayText(GrayTextVar {
+                    vp,
+                    sp,
+                    popup_menu,
+                    area,
+                    color: get_u16(r, 12),
+                    length: get_u16(r, 24),
+                    font: get_u16(r, 26),
+                    scale: r[28] & MAX_SCALE,
+                    fixed_width: r[28] & 0x80 != 0,
+                    char_spacing: r[29],
+                    line_spacing: r[30],
+                    align: Align::try_from(r[31]).ok()?,
+                })
+            }
             (PROGRESS, PROGRESS_LEN) if !popup_menu => {
                 let flags = r[26];
                 if flags & !(SHOW_RATE | NO_FILL | NO_BORDER) != 0 {

@@ -2,8 +2,9 @@ use std::assert_matches;
 
 use degus_controls::{
     Align, Area, BarDataType, BarDirection, Controls, CursorColor, DataInput, DataType, DataVar,
-    Display, Encoding, Error, IconVar, InputDataType, KeyCode, KeyTarget, Keyboard, LayerMode,
-    PageControls, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction, VerticalAlign, key,
+    Display, Encoding, Error, GrayTextVar, IconVar, InputDataType, KeyCode, KeyTarget, Keyboard,
+    LayerMode, MAX_SCALE, PageControls, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction,
+    VerticalAlign, key,
 };
 use hex_literal::hex;
 
@@ -161,6 +162,93 @@ fn display_records_match_editor_output() {
             "0003 0005 0000 0000 0000 0000 0000 0000"
         )
     );
+}
+
+// No editor output with a DGUSII text is at hand to compare against; the
+// bytes follow the editor's TextShowII.
+#[test]
+fn gray_text_records_follow_the_editor_layout() {
+    let text = GrayTextVar {
+        vp: 0x5000,
+        area: Area::new(100, 50, 400, 90),
+        color: 0xFFFF,
+        length: 64,
+        font: 24,
+        char_spacing: 1,
+        line_spacing: 2,
+        align: Align::Center,
+        ..GrayTextVar::default()
+    };
+    let mut controls = Controls::new();
+    let page = controls.page_mut(0);
+    page.display.push(text.clone().into());
+    page.display.push(
+        GrayTextVar {
+            sp: Some(0x6000),
+            popup_menu: true,
+            fixed_width: true,
+            scale: MAX_SCALE,
+            ..text
+        }
+        .into(),
+    );
+    let files = controls.to_bytes().unwrap();
+
+    assert_eq!(
+        record(&files.display, RECORDS),
+        hex!(
+            "5a16 ffff 000d 5000 0064 0032 ffff 0000"
+            "0064 0032 0190 005a 0040 0018 1001 0202"
+        )
+    );
+    assert_eq!(
+        record(&files.display, RECORDS + 32),
+        hex!(
+            "5f16 6000 000d 5000 0064 0032 ffff 0000"
+            "0064 0032 0190 005a 0040 0018 ff01 0202"
+        )
+    );
+    let read = Controls::from_bytes(&files.touch, &files.display).unwrap();
+    assert_eq!(read, controls);
+}
+
+#[test]
+fn gray_text_holds_only_what_its_record_can() {
+    let mut controls = Controls::new();
+    controls.page_mut(2).display.push(
+        GrayTextVar {
+            scale: MAX_SCALE + 1,
+            ..GrayTextVar::default()
+        }
+        .into(),
+    );
+    assert_matches!(
+        controls.to_bytes(),
+        Err(Error::Scale {
+            page: 2,
+            index: 0,
+            scale: 128
+        })
+    );
+
+    // A record whose position is not the box's top left corner, or whose
+    // unused bytes are set, stays as it is.
+    let mut controls = Controls::new();
+    controls.page_mut(0).display.push(
+        GrayTextVar {
+            area: Area::new(10, 10, 50, 30),
+            ..GrayTextVar::default()
+        }
+        .into(),
+    );
+    let files = controls.to_bytes().unwrap();
+    for (at, byte) in [(RECORDS + 9, 11), (RECORDS + 15, 1)] {
+        let mut display = files.display.clone();
+        display[at] = byte;
+        let read = Controls::from_bytes(&files.touch, &display).unwrap();
+        assert_matches!(read.get(0).unwrap().display[0], Display::Unknown(_));
+        assert_eq!(read.to_bytes().unwrap().display, display);
+    }
 }
 
 // No editor output with a progress bar is at hand to compare against.
