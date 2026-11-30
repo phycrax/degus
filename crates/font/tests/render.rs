@@ -6,7 +6,10 @@ mod ttf;
 use degus_font::glyph::Face;
 use std::assert_matches;
 
-use degus_font::{Bitmap, BitmapFont, BitmapOptions, Error, Font0, Font0Options};
+use degus_font::{
+    Bitmap, BitmapFont, BitmapOptions, Depth, Error, Font0, Font0Options, GrayChar, GrayEncoding,
+    GrayFont, GrayGlyph, GrayOptions,
+};
 use ttf::{TestFont, glyph, rect};
 
 /// A monospaced font whose em is as tall as its line and twice its
@@ -24,6 +27,7 @@ fn face() -> Face {
             glyph('|', 500, vec![rect(150, -200, 350, 800)]),
             glyph(' ', 500, vec![]),
             glyph('\u{1}', 500, vec![rect(0, 0, 500, 500)]),
+            glyph('\u{3000}', 1000, vec![]),
         ],
     };
     Face::new(font.build()).unwrap()
@@ -173,4 +177,140 @@ fn bitmap_fonts_take_codes_to_u_ffff_and_glyphs_with_pixels() {
     );
     let empty = BitmapFont::render(&face(), [], &bitmap_options(16, 16)).unwrap();
     assert!(empty.is_empty());
+}
+
+/// Gray glyphs drawn unhinted at `size` pixels per em.
+fn gray(chars: &str, size: f32) -> GrayFont {
+    let options = GrayOptions {
+        hinting: false,
+        ..GrayOptions::new(size)
+    };
+    GrayFont::render(&face(), chars.chars(), &options).unwrap()
+}
+
+/// A glyph `width` wide, fully covered in columns `x0..x1` of rows
+/// `y0..y1` of a `w` × `h` glyph.
+fn gray_block(width: u8, (w, h): (u8, u8), (x0, x1): (u8, u8), (y0, y1): (u8, u8)) -> GrayGlyph {
+    GrayGlyph::from_fn(width, w, h, |x, y| {
+        if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+            255
+        } else {
+            0
+        }
+    })
+}
+
+#[test]
+fn gray_glyphs_are_moved_to_their_ink_and_share_a_baseline() {
+    // At 20 px per em the line fills 20 rows, with the baseline under row
+    // 15. '0' spans x 2 to 8 and '|' x 3 to 7, so the widest ink is 6.
+    let font = gray("0g|", 20.0);
+    assert_eq!((font.width(), font.height()), (6, 20));
+    assert_eq!(font.encoding(), GrayEncoding::Unicode);
+    assert_eq!(font.depth, Depth::Four);
+    let size = (6, 20);
+    assert_eq!(
+        font.glyph(u16::from(b'0')),
+        Some(&gray_block(6, size, (0, 6), (2, 16)))
+    );
+    assert_eq!(
+        font.glyph(u16::from(b'g')),
+        Some(&gray_block(6, size, (0, 6), (6, 20)))
+    );
+    assert_eq!(
+        font.glyph(u16::from(b'|')),
+        Some(&gray_block(4, size, (0, 4), (0, 20)))
+    );
+    // The space is as wide as the font's, the others as the glyphs. Control
+    // characters other than these are left out.
+    assert_eq!(font.get(0x20), Some(&GrayChar::Space { width: 10 }));
+    assert_eq!(font.get(0x0D), Some(&GrayChar::CarriageReturn { width: 6 }));
+    assert_eq!(font.get(0x0A), Some(&GrayChar::LineFeed { width: 6 }));
+    assert_eq!(font.chars().count(), 6);
+}
+
+#[test]
+fn gray_coverage_keeps_the_font_s_depth() {
+    // At 15 px per em, '0' starts half way into a column.
+    let four = gray("0", 15.0);
+    let zero = four.glyph(u16::from(b'0')).unwrap();
+    assert!([119, 136].contains(&zero.get(0, 5)), "{}", zero.get(0, 5));
+    assert!(zero.coverage().iter().all(|c| c % 17 == 0));
+
+    let options = GrayOptions {
+        depth: Depth::Eight,
+        hinting: false,
+        ..GrayOptions::new(15.0)
+    };
+    let eight = GrayFont::render(&face(), "0".chars(), &options).unwrap();
+    let edge = eight.glyph(u16::from(b'0')).unwrap().get(0, 5);
+    assert!((126..=129).contains(&edge), "{edge}");
+}
+
+#[test]
+fn gray_glyph_sizes_fit_or_follow_the_options() {
+    // At 10 px per em, '0' is 3 columns wide: an even 4 for 4-bit glyphs.
+    assert_eq!(gray("0", 10.0).width(), 4);
+    let options = GrayOptions {
+        depth: Depth::Eight,
+        hinting: false,
+        ..GrayOptions::new(10.0)
+    };
+    let eight = GrayFont::render(&face(), "0".chars(), &options).unwrap();
+    assert_eq!(eight.width(), 3);
+
+    // Taller glyphs centre the line: the baseline moves 2 rows down.
+    let options = GrayOptions {
+        height: Some(24),
+        width: Some(10),
+        hinting: false,
+        ..GrayOptions::new(20.0)
+    };
+    let font = GrayFont::render(&face(), "0".chars(), &options).unwrap();
+    assert_eq!((font.width(), font.height()), (10, 24));
+    assert_eq!(
+        font.glyph(u16::from(b'0')),
+        Some(&gray_block(6, (10, 24), (0, 6), (4, 18)))
+    );
+}
+
+#[test]
+fn gray_glyphs_without_ink_keep_their_advance() {
+    let font = gray("\u{3000}", 20.0);
+    let glyph = font.glyph(0x3000).unwrap();
+    assert!(glyph.is_blank());
+    assert_eq!(glyph.width, 20);
+    assert_eq!(font.width(), 2, "the narrowest glyphs, even");
+}
+
+#[test]
+fn drawn_gray_fonts_read_back_as_written() {
+    for depth in [Depth::Four, Depth::Eight] {
+        let options = GrayOptions {
+            depth,
+            ..GrayOptions::new(15.0)
+        };
+        let font = GrayFont::render(&face(), "0g|".chars(), &options).unwrap();
+        let read = GrayFont::from_bytes(&font.to_bytes(3).unwrap()).unwrap();
+        assert_eq!(read, font, "{depth:?}");
+    }
+}
+
+#[test]
+fn gray_fonts_leave_out_what_the_font_lacks_and_take_codes_to_u_ffff() {
+    // As bitmap fonts leave them blank.
+    let font = gray("Z0A", 20.0);
+    assert!(font.glyph(u16::from(b'0')).is_some());
+    assert_eq!(font.get(u16::from(b'A')), None);
+    assert_eq!(font.get(u16::from(b'Z')), None);
+
+    let options = GrayOptions::new(20.0);
+    assert_matches!(
+        GrayFont::render(&face(), "0😀".chars(), &options),
+        Err(Error::PastLastCode('😀'))
+    );
+    assert_matches!(
+        GrayFont::render(&face(), "0".chars(), &GrayOptions::new(300.0)),
+        Err(Error::GrayCell { height: 300, .. })
+    );
 }

@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Builds and reads DWIN T5L font files"
 
 [dependencies]
+crc.workspace = true
 degus-glyph = { workspace = true, optional = true }
 thiserror.workspace = true
 
