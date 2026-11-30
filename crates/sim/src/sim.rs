@@ -349,14 +349,24 @@ impl Sim {
             return;
         };
         let mut notes = Vec::new();
-        // Font IDs that controls use, besides font 0.
-        let mut fonts = Vec::new();
+        // Each font controls read as glyphs of one size, and that size.
+        let mut fonts: Vec<(String, u8, u16, u16)> = Vec::new();
         let mut uses_font0 = false;
+        // Font 0 of numbers is read by width, any other font as glyphs of
+        // `width` × `height`.
+        let mut read = |at: &str, font: u8, width: u8, height: u16| {
+            if font == 0 {
+                uses_font0 = true;
+            } else {
+                fonts.push((at.to_owned(), font, width.into(), height));
+            }
+        };
         for (i, touch) in controls.touch.iter().enumerate() {
             let at = format!("page {page}, touch control {i}");
             match &touch.action {
                 TouchAction::DataInput(input) => {
-                    fonts.push((at, input.font));
+                    let width = input.font_size;
+                    read(&at, input.font, width, 2 * u16::from(width));
                     if let Keyboard::Page { page: keys, .. } = input.keyboard
                         && !self.has_background(keys)
                     {
@@ -378,12 +388,38 @@ impl Sim {
         for (i, display) in controls.display.iter().enumerate() {
             let at = format!("page {page}, display control {i}");
             match display {
-                Display::Data(data) => fonts.push((at, data.font)),
-                Display::Text(text) => {
-                    if !matches!(text.encoding, Encoding::Ascii | Encoding::Unicode) {
-                        fonts.push((at.clone(), text.ascii_font));
+                Display::Data(data) => {
+                    let width = data.font_size;
+                    read(&at, data.font, width, 2 * u16::from(width));
+                }
+                Display::Text(text)
+                    if matches!(text.encoding, Encoding::Ascii | Encoding::Unicode) =>
+                {
+                    let (width, height) = (text.font_width, text.font_height);
+                    if text.font == 0 {
+                        notes.push(format!(
+                            "{at}: its text reads font 0 as glyphs of one size, \
+                             {width}x{height}, not by width as data variables do, so a panel \
+                             draws it garbled; it draws as solid blocks"
+                        ));
+                    } else {
+                        read(&at, text.font, width, height.into());
                     }
-                    fonts.push((at, text.font));
+                }
+                Display::Text(text) => {
+                    if text.font != 0 {
+                        notes.push(format!(
+                            "{at}: font {}'s two-byte characters are not simulated, so they \
+                             draw as boxes",
+                            text.font
+                        ));
+                    }
+                    read(
+                        &at,
+                        text.ascii_font,
+                        text.font_width / 2,
+                        text.font_height.into(),
+                    );
                 }
                 Display::Unknown(record) => notes.push(format!(
                     "{at}: type {:#04X} is not simulated, so it draws nothing",
@@ -392,13 +428,22 @@ impl Sim {
                 _ => {}
             }
         }
-        for (at, font) in fonts {
-            if font == 0 {
-                uses_font0 = true;
-            } else {
-                notes.push(format!(
-                    "{at}: font {font} is not simulated, so its characters draw as boxes"
-                ));
+        for (at, font, width, height) in fonts {
+            match self.set.fonts.get(&font) {
+                None => notes.push(format!(
+                    "{at}: the set has no font {font}, so its characters draw as solid blocks, \
+                     as erased flash"
+                )),
+                Some(found) if (found.width(), found.height()) != (width, height) => {
+                    notes.push(format!(
+                        "{at}: font {font}'s glyphs are {}x{}, but it is read as \
+                         {width}x{height} glyphs here, so a panel draws them garbled; they \
+                         draw as solid blocks",
+                        found.width(),
+                        found.height()
+                    ));
+                }
+                Some(_) => {}
             }
         }
         notes.dedup();
@@ -408,8 +453,8 @@ impl Sim {
         if uses_font0 && self.set.font0.is_none() {
             self.note_once(
                 Once::Font0,
-                "the set has no font 0, so font 0 text is not drawn; the display would draw \
-                 it with the font 0 it holds",
+                "the set has no font 0, so font 0 characters draw as solid blocks, as erased \
+                 flash; the display would draw them with the font 0 it holds",
             );
         }
     }

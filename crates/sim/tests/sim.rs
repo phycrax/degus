@@ -1,16 +1,16 @@
 //! The simulator running a small panel built in code: buttons, a held
 //! button, the press effect, data input on a popup keyboard, the UART,
-//! system variables, drawing with font 0, and sound.
+//! system variables, drawing with font 0 and a text font, and sound.
 
 use std::time::Duration;
 
 use degus_codec::{Address, Crc, MAX_FRAME, Request, Response};
 use degus_set::config::{Audio, Config};
 use degus_set::controls::{
-    Align, Area, DataInput, DataVar, Display, IconVar, KeyCode, Keyboard, Point, ProgressBar,
-    TextVar, Touch, TouchAction, rgb565,
+    Align, Area, DataInput, DataVar, Display, Encoding, IconVar, KeyCode, Keyboard, Point,
+    ProgressBar, TextVar, Touch, TouchAction, rgb565,
 };
-use degus_set::font::{Bitmap, Font0};
+use degus_set::font::{Bitmap, BitmapFont, Font0};
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
 use degus_set::wae::{SampleFormat, Wae};
@@ -38,6 +38,17 @@ fn font0() -> Font0 {
     font
 }
 
+/// The text box's font, file 5: one-byte, 8 × 16 cells, and like
+/// [`font0`] every printable character a line down its first column.
+fn text_font() -> BitmapFont {
+    let mut font = BitmapFont::new(8, 16, 128);
+    for code in b'!'..=b'~' {
+        font.set(code.into(), Bitmap::from_fn(8, 16, |x, _| x == 0))
+            .unwrap();
+    }
+    font
+}
+
 fn icl(icons: &[(u16, RgbImage)]) -> Icl {
     let mut builder = IclBuilder::new(IclOptions::default());
     for (id, image) in icons {
@@ -56,8 +67,9 @@ fn solid(w: u32, h: u32, color: Rgb<u8>) -> RgbImage {
 /// A 200 × 120 panel. Page 0 has:
 ///
 /// - display: a lamp icon at (10, 10) showing VP 0x1000, a number at (10,
-///   40) showing VP 0x1001 as `000.0`, a text box at (60, 40) showing VP
-///   0x2000, a progress bar at (10, 100) showing VP 0x1003;
+///   40) showing VP 0x1001 as `000.0` in font 0, a text box at (60, 40)
+///   showing VP 0x2000 in font 5, a progress bar at (10, 100) showing VP
+///   0x1003;
 /// - touch: "on" (130, 10) writing 1 to 0x1000 with page 2 as its press
 ///   effect, "off" (165, 10) writing 0 without upload, "next" (130, 40)
 ///   writing 5 to 0x1002 after 0.5 s and going to page 1, and "setpoint"
@@ -96,6 +108,7 @@ fn panel() -> DwinSet {
         ]),
     );
     set.font0 = Some(font0());
+    set.fonts.insert(5, text_font());
 
     let home = set.controls.page_mut(0);
     home.display.push(
@@ -128,6 +141,7 @@ fn panel() -> DwinSet {
             area: Area::sized(60, 40, 60, 16),
             color: rgb565(0xFFFFFF),
             length: 8,
+            font: 5,
             font_width: 8,
             font_height: 16,
             ..TextVar::default()
@@ -498,25 +512,32 @@ fn draws_numbers_text_and_bars() {
 }
 
 #[test]
-fn draws_boxes_for_fonts_it_does_not_have() {
+fn draws_solid_blocks_for_fonts_it_does_not_have() {
+    // A font the set lacks reads as erased flash, all bits set.
     let mut set = panel();
     if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
-        text.font = 5;
+        text.font = 6;
     }
     let mut sim = Sim::new(set);
     assert_eq!(
         notes(&mut sim),
-        ["page 0, display control 2: font 5 is not simulated, so its characters draw as boxes"]
+        [
+            "page 0, display control 2: the set has no font 6, so its characters draw as solid \
+          blocks, as erased flash"
+        ]
     );
     sim.write_vp(0x2000, &[0x4100]).unwrap(); // A
     let fb = sim.render();
-    // An 8 × 16 box, inset by 1.
     assert_eq!(
         lit_columns(&fb, 60, 20, 41, WHITE),
-        (61..67).collect::<Vec<_>>()
+        (60..68).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        lit_columns(&fb, 60, 20, 55, WHITE),
+        (60..68).collect::<Vec<_>>()
     );
 
-    // Without font 0, font 0 text is not drawn, and that is said once.
+    // So does font 0 when the set has none, which is said once.
     let mut set = panel();
     set.font0 = None;
     let mut sim = Sim::new(set);
@@ -526,7 +547,88 @@ fn draws_boxes_for_fonts_it_does_not_have() {
     let notes = notes(&mut sim);
     assert_eq!(notes.iter().filter(|n| n.contains("no font 0")).count(), 1);
     let fb = sim.render();
-    assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), Vec::<u32>::new());
+    assert_eq!(
+        lit_columns(&fb, 10, 50, 45, WHITE),
+        (10..42).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn text_in_font_0_draws_solid_blocks() {
+    // One-byte text reads font 0 as glyphs of one size, which a panel
+    // draws garbled.
+    let mut set = panel();
+    if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
+        text.font = 0;
+    }
+    let mut sim = Sim::new(set);
+    assert_eq!(
+        notes(&mut sim),
+        [
+            "page 0, display control 2: its text reads font 0 as glyphs of one size, 8x16, not \
+          by width as data variables do, so a panel draws it garbled; it draws as solid blocks"
+        ]
+    );
+    sim.write_vp(0x2000, &[0x3F00]).unwrap(); // ?
+    let fb = sim.render();
+    assert_eq!(
+        lit_columns(&fb, 60, 10, 44, WHITE),
+        (60..68).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        lit_columns(&fb, 60, 10, 52, WHITE),
+        (60..68).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn numbers_read_other_fonts_at_their_size() {
+    // The number in font 5, the text box's 8 x 16 glyphs.
+    let mut set = panel();
+    if let Display::Data(data) = &mut set.controls.page_mut(0).display[1] {
+        data.font = 5;
+    }
+    let mut sim = Sim::new(set.clone());
+    assert_eq!(notes(&mut sim), Vec::<String>::new());
+    sim.write_vp(0x1001, &[235]).unwrap(); // 23.5
+    let fb = sim.render();
+    assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), [10, 18, 26, 34]);
+
+    // At font size 4, it reads 4 x 8 glyphs, which font 5 doesn't have.
+    if let Display::Data(data) = &mut set.controls.page_mut(0).display[1] {
+        data.font_size = 4;
+    }
+    let mut sim = Sim::new(set);
+    assert_eq!(
+        notes(&mut sim),
+        [
+            "page 0, display control 1: font 5's glyphs are 8x16, but it is read as 4x8 glyphs \
+          here, so a panel draws them garbled; they draw as solid blocks"
+        ]
+    );
+    sim.write_vp(0x1001, &[235]).unwrap();
+    let fb = sim.render();
+    assert_eq!(
+        lit_columns(&fb, 10, 50, 41, WHITE),
+        (10..26).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn two_byte_text_reads_ascii_from_font_0_by_width() {
+    // ASCII at half the width: font 0's 8 × 16 glyphs.
+    let mut set = panel();
+    if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
+        text.encoding = Encoding::Gbk;
+        text.ascii_font = 0;
+        text.font = 0;
+        text.font_width = 16;
+    }
+    let mut sim = Sim::new(set);
+    assert_eq!(notes(&mut sim), Vec::<String>::new());
+    sim.write_vp(0x2000, &[0x4142, 0x4344]).unwrap(); // ABCD
+    let fb = sim.render();
+    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 61, 62, 63]);
 }
 
 #[test]

@@ -5,7 +5,7 @@ V2.921 where it says how the display behaves. Where it doesn't, the code
 picks a behaviour and marks it `ASSUME:`, taking it from DWIN's editor,
 whose preview draws pages too, where the preview shows one. This list
 collects them, to check on a panel. Once a behaviour is confirmed, move it
-to the guide-backed list and drop its marker.
+to the confirmed list and drop its marker.
 
 ## To check on a device
 
@@ -56,8 +56,14 @@ Display controls:
   (`render.rs`)
 - A data variable shows only the lowest `integer_digits` digits of the
   integer part. A float that is not finite shows `-`. (`number.rs`)
-- Font 0 glyphs draw at their own size, *w* × 2*w*, whatever height the
-  control gives. (`font.rs`)
+- Font 0's glyphs, read by width, draw at their own size, *w* × 2*w*,
+  whatever height the control gives. (`font.rs`)
+- In the two-byte encodings, ASCII from a font other than 0 is read as
+  glyphs of half the width, as data variables read such a font.
+  (`font.rs`, `text.rs`)
+- Data inputs read their font as data variables do. (`render.rs`)
+- Unicode text reads its font as one-byte text does, glyph by UTF-16 unit
+  from 0. (`text.rs`)
 - Text ends at `00 00` wherever it would end at `FF FF`. (`text.rs`)
 - Text with fixed character widths adds no character spacing, as DWIN's
   editor previews it. With adjusted spacing, each character takes its
@@ -122,11 +128,36 @@ UART frames:
   auto-uploads use the same `83` frame (§4.1, §4.2, and `0x000C`'s
   examples in §5.1).
 
+## Confirmed on a panel
+
+Each with fonts drawn mirrored, so the panel showed which file it read.
+
+- A font is read as glyphs of one size, *W* × *H*: glyph *code* at
+  *code* × *H* × ⌈*W*/8⌉ bytes from the start of the font's file, from code
+  0, a `BitmapFont`. (`font.rs`)
+  - One-byte text reads its font so, at `font_width` × `font_height`: font
+    15 at 16 × 32 drew clean. Font 0 too, so one-byte text in font 0 comes
+    out garbled: at 16 × 32, `0` shows the width 6 glyphs `@` to `E`, two
+    rows of each in every row of the cell. (`text.rs`)
+  - Data variables read a font other than 0 so, at `font_size` × 2
+    `font_size`: a copy of font 0 as font 114 came out garbled the same
+    way, `25.0` at width 64 as predicted. (`render.rs`)
+- Except font 0 for numbers, read by width: the glyph of the width where
+  font 0's layout puts it. Data variables read font 0 so, and text in GBK
+  reads its ASCII so from `ascii_font` 0: at 32 × 32, ASCII drew clean at
+  16 × 32. (`font.rs`, `render.rs`, `text.rs`)
+
 ## Not simulated
 
-- Fonts other than font 0: their characters draw as boxes.
+- What a panel draws where it reads a font another way than the font is
+  laid out (one-byte text in font 0, a font of another glyph size), or
+  past the font's end, or from a font the set lacks: whatever its flash
+  holds there. The simulator draws a solid block, as erased flash, all
+  bits set, would.
 - The font 0 a display comes with: when the set has no font 0, font 0
-  text is not drawn.
+  characters draw as solid blocks too.
+- Two-byte characters (GB2312, GBK, BIG5, SJIS): they draw as outlined
+  boxes.
 - Display and touch controls other than those `degus-controls` models.
   They are reported when their page is shown; an unknown touch control's
   page switch and press effect still work.

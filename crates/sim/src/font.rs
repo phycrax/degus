@@ -1,45 +1,67 @@
-//! Characters: font 0 from the set, the one font the simulator draws. A
-//! character that needs another font, or a width or code font 0 lacks,
-//! draws as an outlined box of its cell. Without a font 0 in the set, font
-//! 0 characters draw nothing, but still take their cells.
+//! Characters, from the set's fonts as a panel reads them:
+//!
+//! - A font is read as glyphs of one size, the control's: data variables
+//!   at `font_size` × 2 `font_size`, one-byte and Unicode text at its font
+//!   width × height, the ASCII of two-byte text at half its font width.
+//! - Except font 0 as the font of numbers and of two-byte text's ASCII,
+//!   which is read by width: the glyph of the width, `w` × 2`w`.
+//!
+//! Where the panel would read anything else, it draws whatever its flash
+//! holds there: garbled glyphs of another font or size, or the erased
+//! flash past the set's files. The simulator draws a solid block, as erased
+//! flash, all bits set, would: for a font the set doesn't have, a font of
+//! another glyph size, one-byte text in font 0, and a code past the font's
+//! last glyph. A set without font 0 draws its font 0 characters so too.
 
-use degus_set::font::{Bitmap, FONT0_WIDTHS, Font0};
+use degus_set::DwinSet;
+use degus_set::font::Bitmap;
 use degus_set::icl::image::{Rgb, RgbImage};
 
-use crate::draw::{Rect, plot, stroke};
+use crate::draw::{Rect, fill, plot, stroke};
 
 /// What a character draws as.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Mark<'a> {
-    /// A font 0 glyph, `width` × 2 `width`.
+    /// A glyph of the set's fonts.
     Glyph(&'a Bitmap),
-    /// A box standing in for the glyph.
+    /// A block of `w` × `h`, all set: what the panel reads from erased
+    /// flash, standing in for what it would read from elsewhere.
+    Solid { w: u16, h: u16 },
+    /// An outlined box standing in for a character the simulator can't
+    /// draw: a two-byte one.
     Box { w: u16, h: u16 },
-    /// Nothing, such as a space the simulator has no glyph for.
-    Blank { w: u16 },
 }
 
 impl<'a> Mark<'a> {
-    /// The mark of character `code` drawn with font `font` in a cell of
-    /// `w` × `h`.
-    // ASSUME: font 0 glyphs draw at their own size, `w` × 2 `w`, whatever
-    // height the control gives.
-    pub fn new(font0: Option<&'a Font0>, font: u8, code: u32, w: u8, h: u16) -> Self {
-        if font == 0 {
-            let Some(font0) = font0 else {
-                return Mark::Blank { w: w.into() };
-            };
-            if let Ok(code) = u8::try_from(code)
-                && FONT0_WIDTHS.contains(&w)
-                && let Some(glyph) = font0.glyph(w, code)
-            {
-                return Mark::Glyph(glyph);
-            }
+    /// Character `code` of font `font` read as a glyph of `w` × `h`.
+    pub fn sized(set: &'a DwinSet, font: u8, code: u32, w: u16, h: u16) -> Self {
+        let glyph = set
+            .fonts
+            .get(&font)
+            .filter(|found| (found.width(), found.height()) == (w, h))
+            .and_then(|found| found.glyph(code));
+        match glyph {
+            Some(glyph) if font != 0 => Mark::Glyph(glyph),
+            _ => Mark::Solid { w, h },
         }
-        if code == u32::from(b' ') || char::from_u32(code).is_some_and(char::is_control) {
-            Mark::Blank { w: w.into() }
-        } else {
-            Mark::Box { w: w.into(), h }
+    }
+
+    /// Character `code` of font `font` as the font of numbers, `w` wide:
+    /// font 0's glyph of width `w`, or another font's glyph of `w` × `h`.
+    // ASSUME: font 0's glyph draws at its own size, `w` × 2 `w`, whatever
+    // height the control gives.
+    pub fn number(set: &'a DwinSet, font: u8, code: u32, w: u8, h: u16) -> Self {
+        if font != 0 {
+            return Self::sized(set, font, code, w.into(), h);
+        }
+        let glyph = set
+            .font0
+            .as_ref()
+            .zip(u8::try_from(code).ok())
+            .and_then(|(font0, code)| font0.glyph(w, code));
+        match glyph {
+            Some(glyph) => Mark::Glyph(glyph),
+            None => Mark::Solid { w: w.into(), h },
         }
     }
 
@@ -47,22 +69,21 @@ impl<'a> Mark<'a> {
     pub fn width(&self) -> u16 {
         match *self {
             Mark::Glyph(glyph) => glyph.width(),
-            Mark::Box { w, .. } | Mark::Blank { w } => w,
+            Mark::Solid { w, .. } | Mark::Box { w, .. } => w,
         }
     }
 
     /// The columns that draw anything, as `start..end`; `None` when none
-    /// does. Boxes fill their cell.
+    /// does. Blocks and boxes fill their cell.
     pub fn ink(&self) -> Option<(u16, u16)> {
         match *self {
             Mark::Glyph(glyph) => {
-                let lit = |x: u16| (0..glyph.height()).any(|y| glyph.get(x, y));
-                let start = (0..glyph.width()).find(|&x| lit(x))?;
-                let end = (0..glyph.width()).rev().find(|&x| lit(x))? + 1;
+                let column = |x: u16| (0..glyph.height()).any(|y| glyph.get(x, y));
+                let start = (0..glyph.width()).find(|&x| column(x))?;
+                let end = (0..glyph.width()).rev().find(|&x| column(x))? + 1;
                 Some((start, end))
             }
-            Mark::Box { w, .. } => (w > 0).then_some((0, w)),
-            Mark::Blank { .. } => None,
+            Mark::Solid { w, .. } | Mark::Box { w, .. } => (w > 0).then_some((0, w)),
         }
     }
 
@@ -80,6 +101,10 @@ impl<'a> Mark<'a> {
                     }
                 }
             }
+            Mark::Solid { w, h } => {
+                let block = Rect::new(x, y, i32::from(w - from.min(w)), i32::from(h));
+                fill(fb, block.intersect(clip), color);
+            }
             Mark::Box { w, h } => {
                 // Inset a little, so neighbouring boxes stay apart.
                 let inset = i32::from(w.min(h) / 8);
@@ -91,7 +116,6 @@ impl<'a> Mark<'a> {
                 );
                 stroke(fb, cell, clip, color);
             }
-            Mark::Blank { .. } => {}
         }
     }
 }
@@ -100,62 +124,93 @@ impl<'a> Mark<'a> {
 mod tests {
     use std::assert_matches;
 
+    use degus_set::font::{BitmapFont, Font0};
+    use degus_set::{Device, Size};
+
     use super::*;
 
-    fn font0() -> Font0 {
-        let mut font = Font0::new();
-        // 'I' at width 4: one column, x = 1.
-        let glyph = Bitmap::from_fn(4, 8, |x, _| x == 1);
-        font.set(4, b'I', glyph).unwrap();
-        font
+    /// Font 0 with one glyph, 'I' at width 4, a column at x = 1, and font
+    /// 3, 8 × 2: code 1 a dot top right over a full row.
+    fn set() -> DwinSet {
+        let mut set = DwinSet::new(Device::new(Size::new(20, 20)));
+        let mut font0 = Font0::new();
+        font0
+            .set(4, b'I', Bitmap::from_fn(4, 8, |x, _| x == 1))
+            .unwrap();
+        set.font0 = Some(font0);
+        let mut cells = BitmapFont::new(8, 2, 2);
+        cells
+            .set(1, Bitmap::from_rows(8, 2, &[0x01, 0xFF]).unwrap())
+            .unwrap();
+        set.fonts.insert(3, cells);
+        set
     }
 
     #[test]
-    fn takes_glyphs_from_font_0_and_boxes_the_rest() {
-        let font = font0();
-        assert_matches!(Mark::new(Some(&font), 0, 'I'.into(), 4, 8), Mark::Glyph(_));
-        // Another font, a width font 0 lacks, a code past ASCII.
-        for (font_id, code, w) in [(1, 'I' as u32, 4), (0, 'I' as u32, 3), (0, '中' as u32, 4)] {
-            let mark = Mark::new(Some(&font), font_id, code, w, 8);
-            assert_matches!(mark, Mark::Box { .. }, "{font_id} {code} {w}");
+    fn reads_fonts_as_glyphs_of_the_control_s_size() {
+        let set = set();
+        let mark = Mark::sized(&set, 3, 1, 8, 2);
+        assert_matches!(mark, Mark::Glyph(_));
+        assert_eq!(mark.ink(), Some((0, 8)));
+        // Past the font's last code, another size, a font the set lacks,
+        // and font 0, which holds every size.
+        for (font, code, w, h) in [(3, 2, 8, 2), (3, 1, 8, 4), (4, 1, 8, 2), (0, 73, 4, 8)] {
+            assert_matches!(
+                Mark::sized(&set, font, code, w, h),
+                Mark::Solid { .. },
+                "font {font}, code {code}, {w}x{h}"
+            );
         }
+    }
+
+    #[test]
+    fn reads_font_0_by_width_for_numbers() {
+        let set = set();
+        let mark = Mark::number(&set, 0, 'I'.into(), 4, 8);
+        assert_matches!(mark, Mark::Glyph(_));
+        assert_eq!(mark.ink(), Some((1, 2)));
+        // A blank glyph draws nothing.
+        assert_eq!(Mark::number(&set, 0, 'J'.into(), 4, 8).ink(), None);
+        // A width font 0 lacks and a code past ASCII.
+        for (code, w) in [('I' as u32, 3), ('中' as u32, 4)] {
+            assert_matches!(Mark::number(&set, 0, code, w, 8), Mark::Solid { .. });
+        }
+        // Another font is read as glyphs of the size.
+        assert_matches!(Mark::number(&set, 3, 1, 8, 2), Mark::Glyph(_));
+        // Without font 0.
+        let mut none = set.clone();
+        none.font0 = None;
         assert_matches!(
-            Mark::new(Some(&font), 1, ' '.into(), 4, 8),
-            Mark::Blank { w: 4 }
+            Mark::number(&none, 0, 'I'.into(), 4, 8),
+            Mark::Solid { w: 4, h: 8 }
         );
-        // Without font 0, font 0 draws nothing but keeps its cell.
-        assert_matches!(Mark::new(None, 0, 'I'.into(), 4, 8), Mark::Blank { w: 4 });
-        assert_matches!(Mark::new(None, 1, 'I'.into(), 4, 8), Mark::Box { .. });
     }
 
     #[test]
-    fn finds_the_inked_columns() {
-        let font = font0();
-        let glyph = Mark::new(Some(&font), 0, 'I'.into(), 4, 8);
-        assert_eq!(glyph.ink(), Some((1, 2)));
-        // A blank glyph of font 0 draws nothing.
-        assert_eq!(Mark::new(Some(&font), 0, 'J'.into(), 4, 8).ink(), None);
-        assert_eq!(Mark::Box { w: 6, h: 12 }.ink(), Some((0, 6)));
-    }
-
-    #[test]
-    fn draws_glyphs_and_boxes_inside_the_clip() {
-        let font = font0();
+    fn draws_glyphs_blocks_and_boxes_inside_the_clip() {
+        let set = set();
         let white = Rgb([255, 255, 255]);
+        let black = Rgb([0, 0, 0]);
+        let all = Rect::new(0, 0, 20, 20);
         let mut fb = RgbImage::new(20, 20);
-        let all = Rect::of(&fb);
-        Mark::new(Some(&font), 0, 'I'.into(), 4, 8).draw(&mut fb, 2, 2, 0, all, white);
+        Mark::number(&set, 0, 'I'.into(), 4, 8).draw(&mut fb, 2, 2, 0, all, white);
         assert_eq!(fb.get_pixel(3, 2), &white);
-        assert_eq!(fb.get_pixel(2, 2), &Rgb([0, 0, 0]));
+        assert_eq!(fb.get_pixel(2, 2), &black);
         // Drawn from its inked column on.
         let mut fb = RgbImage::new(20, 20);
-        Mark::new(Some(&font), 0, 'I'.into(), 4, 8).draw(&mut fb, 2, 2, 1, all, white);
+        Mark::number(&set, 0, 'I'.into(), 4, 8).draw(&mut fb, 2, 2, 1, all, white);
         assert_eq!(fb.get_pixel(2, 2), &white);
+
+        let mut fb = RgbImage::new(20, 20);
+        Mark::Solid { w: 4, h: 8 }.draw(&mut fb, 2, 2, 0, Rect::new(0, 0, 4, 20), white);
+        assert_eq!(fb.get_pixel(3, 9), &white);
+        assert_eq!(fb.get_pixel(4, 2), &black, "clipped");
+        assert_eq!(fb.get_pixel(3, 10), &black, "8 high");
 
         let mut fb = RgbImage::new(20, 20);
         Mark::Box { w: 16, h: 16 }.draw(&mut fb, 0, 0, 0, Rect::new(0, 0, 8, 20), white);
         assert_eq!(fb.get_pixel(2, 2), &white);
-        assert_eq!(fb.get_pixel(13, 2), &Rgb([0, 0, 0]));
-        assert_eq!(fb.get_pixel(8, 8), &Rgb([0, 0, 0]));
+        assert_eq!(fb.get_pixel(13, 2), &black);
+        assert_eq!(fb.get_pixel(8, 8), &black);
     }
 }

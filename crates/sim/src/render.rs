@@ -58,7 +58,7 @@ impl Sim {
                 match display {
                     Display::Icon(icon) => self.draw_icon(fb, icon),
                     Display::Data(data) => self.draw_data(fb, data),
-                    Display::Text(text) => draw_text(fb, &self.vp, text, self.set.font0.as_ref()),
+                    Display::Text(text) => draw_text(fb, &self.vp, text, &self.set),
                     Display::Progress(bar) => self.draw_progress(fb, bar),
                     _ => {}
                 }
@@ -133,7 +133,7 @@ impl Sim {
             data.leading_zeros,
         );
         let text = number + &data.unit;
-        // Font 0 cells: `font_size` wide, twice as high.
+        // Cells `font_size` wide, twice as high.
         let w = i32::from(data.font_size);
         let field = field_chars(data.integer_digits, data.decimal_digits, &data.unit) as i32 * w;
         let width = text.chars().count() as i32 * w;
@@ -157,8 +157,11 @@ impl Sim {
         );
     }
 
-    /// Draws `text` from font `font` in cells `width` wide, one after the
-    /// other.
+    /// Draws `text` from font `font` as the font of numbers, in cells
+    /// `width` wide and twice as high, one after the other: font 0 by
+    /// width, any other font as glyphs of the cell's size. Data variables
+    /// read their font this way, which a panel confirmed.
+    // ASSUME: data inputs read their font as data variables do.
     #[allow(clippy::too_many_arguments)]
     fn draw_str(
         &self,
@@ -173,7 +176,7 @@ impl Sim {
         let h = 2 * u16::from(width);
         let clip = Rect::of(fb);
         for (i, c) in text.chars().enumerate() {
-            let mark = Mark::new(self.set.font0.as_ref(), font, c.into(), width, h);
+            let mark = Mark::number(&self.set, font, c.into(), width, h);
             let at = x + i as i32 * i32::from(width);
             mark.draw(fb, at, y, 0, clip, rgb565(color));
         }

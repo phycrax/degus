@@ -1,8 +1,8 @@
 //! Text displays: the text in VPs, laid out in the text box as DWIN's
 //! guide describes (§7.13).
 
+use degus_set::DwinSet;
 use degus_set::controls::{Encoding, TextAlign, TextVar, VerticalAlign};
-use degus_set::font::Font0;
 use degus_set::icl::image::RgbImage;
 
 use crate::draw::{Rect, rgb565};
@@ -83,18 +83,22 @@ fn codes(bytes: &[u8], encoding: Encoding) -> Vec<Code> {
     codes
 }
 
-/// What `code` draws as. In the two-byte encodings, one-byte codes take
-/// `ascii_font` at half the width (§7.13.1); everything else takes `font`
-/// at `font_width`.
-fn mark<'a>(code: Code, text: &TextVar, font0: Option<&'a Font0>) -> Mark<'a> {
-    let h = u16::from(text.font_height);
+/// What `code` draws as. In the one-byte encoding and Unicode, every code
+/// takes `font` read as glyphs of `font_width` × `font_height`, font 0
+/// included, which a panel confirmed for the one-byte encoding. In the
+/// two-byte encodings, one-byte codes take `ascii_font` as data variables
+/// take their font, at half the width (§7.13.1), which a panel confirmed
+/// with font 0; two-byte codes are not simulated.
+// ASSUME: Unicode text reads its font as one-byte text does, glyph by
+// UTF-16 unit from 0.
+fn mark<'a>(code: Code, text: &TextVar, set: &'a DwinSet) -> Mark<'a> {
+    let (w, h) = (text.font_width, u16::from(text.font_height));
     match (text.encoding, code) {
         (Encoding::Ascii | Encoding::Unicode, _) => {
-            Mark::new(font0, text.font, code.value().into(), text.font_width, h)
+            Mark::sized(set, text.font, code.value().into(), w.into(), h)
         }
-        (_, Code::One(b)) => Mark::new(font0, text.ascii_font, b.into(), text.font_width / 2, h),
-        // Never a font 0 code: two-byte codes start at 0x81.
-        (_, Code::Two(c)) => Mark::new(font0, text.font, c.into(), text.font_width, h),
+        (_, Code::One(b)) => Mark::number(set, text.ascii_font, b.into(), w / 2, h),
+        (_, Code::Two(_)) => Mark::Box { w: w.into(), h },
     }
 }
 
@@ -110,7 +114,7 @@ struct Placed<'a> {
 }
 
 /// Draws a text display from the VPs.
-pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, font0: Option<&Font0>) {
+pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &DwinSet) {
     let area = Rect::from_area(text.area);
     let color = rgb565(text.color);
     let line_h = i32::from(text.font_height);
@@ -129,7 +133,7 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, font0: 
             }
             _ => {}
         }
-        let mark = mark(code, text, font0);
+        let mark = mark(code, text, set);
         let cell = i32::from(mark.width());
         // ASSUME: with fixed widths the spacing is not added, as DWIN's
         // editor previews it; with adjusted spacing a character takes its

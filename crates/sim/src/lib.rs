@@ -5,10 +5,14 @@
 //! [`Sim`] runs any set: one built in Rust, or one read with
 //! [`DwinSet::read`] from a `DWIN_SET` folder, including one made by DWIN's
 //! tools. It draws what the set holds: the icons as the JPEGs the display
-//! stores, and text with the set's font 0. Characters that need another
-//! font draw as boxes, and without a font 0 in the set, font 0 text is not
-//! drawn. That, and controls the simulator does not run, are reported once,
-//! when their page is shown.
+//! stores, and characters from the set's fonts as a panel reads them, as
+//! glyphs of the control's size, except font 0 for numbers and the ASCII
+//! of two-byte text, which is read by width. Where a panel would read
+//! anything else, such as one-byte text in font 0, a font the set lacks or
+//! one of another glyph size, it draws whatever its flash holds there; the
+//! simulator draws solid blocks, as erased flash would. Two-byte characters
+//! draw as outlined boxes. That, and controls the simulator does not run,
+//! are reported once, when their page is shown.
 //!
 //! The simulator does no I/O and keeps no clock: whoever runs it feeds it
 //! the host's bytes, touches and time, and takes the bytes, events and

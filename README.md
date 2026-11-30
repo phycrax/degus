@@ -87,8 +87,11 @@ are welcome.
 `DWIN_SET` folder, without a display. It takes the host's UART bytes,
 touches and time, and gives back the display's answers and uploads, the
 sounds it plays and the screen it draws, so tests can press buttons and
-check VPs and pixels. It draws icons from the set's ICLs and text with the
-set's font 0, if it has one; characters in other fonts draw as boxes.
+check VPs and pixels. It draws icons from the set's ICLs, and characters
+from the set's fonts as a panel reads them: as glyphs of the control's
+size, except font 0 for numbers, which is read by width. Where a panel would
+draw garbage, such as text in font 0 or a font of another glyph size, it
+draws solid blocks, as erased flash would.
 Where DWIN's guide leaves the display's behaviour open,
 `crates/sim/ASSUMPTIONS.md` lists what the simulator picks.
 
