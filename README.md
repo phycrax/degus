@@ -56,10 +56,14 @@ writes to an SD card and download it to the display.
 - `DwinSet::check` reports problems by location: controls off the screen,
   icons and libraries a control names but the set lacks, pages without
   a background, icons too large for the chip, files that run into each
-  other in flash, font 0 sizes that controls ask for but font 0 lacks,
-  fonts a control reads at another glyph size than theirs, text in font 0,
-  digits a font doesn't draw, gray texts whose font is not a gray font,
-  and more.
+  other in flash, font sizes that controls ask for but their font lacks,
+  fonts a control reads at another glyph size than theirs, characters too
+  tall for their text box, fonts whose cells make aligned numbers and text
+  land off, digits a font doesn't draw, gray texts whose font is not a gray
+  font, and more. It goes by what a panel reads each control's characters
+  from, which `DwinSet::number_font` and `DwinSet::text_font` also say.
+- How a panel reads each kind of font was worked out on a panel whose
+  kernel reports DGUS 112 and OS 16; another kernel may differ.
 - `DwinSet::write` checks the set, refuses it on errors and writes the
   folder.
 - `DwinSet::read` reads a folder back, including one made by DWIN's tools.
@@ -73,16 +77,21 @@ The formats it writes, and reads back:
   text display, DGUSII text and progress bar. Other controls in files made
   by DWIN's tools are kept as they are;
 - panel configuration, `T5LCFG.CFG`;
+- gray fonts 0 (`DGUS_2` version 2), ASCII in sizes 4 to 255 with 16
+  levels of coverage: the font of numbers and ASCII text. Data variables,
+  data inputs and one-byte text (through its `ascii_font`) read one by
+  size, at any file number, with smooth edges. They are drawn from a
+  TrueType or OpenType font in cells of *s* × 2*s*, which panels lay out
+  exactly;
+- gray fonts (`DGUS_2` version 1), whose glyphs have 16 or 256 levels of
+  coverage, for DGUSII text controls, and so for everything past ASCII.
+  They are drawn from a TrueType or OpenType font into Unicode fonts;
+  GB2312, GBK, Shift JIS and one-byte gray fonts made by DWIN's tools are
+  read and written back;
 - bitmap fonts, 1 bit per pixel, as DWIN's tools make them: fonts of one
-  glyph size, which controls read at their own glyph size, and bitmap
-  font 0, the ASCII font in every size that data variables read by width.
-  Text reads font 0 as one glyph size too, so in font 0 it comes out
-  garbled. degus reads and writes them, but doesn't draw them;
-- gray fonts (`DGUS_2`), whose glyphs have 16 or 256 levels of coverage,
-  for DGUSII text controls, which draw them with smooth edges. They are
-  drawn from a TrueType or OpenType font into Unicode fonts; GB2312, GBK,
-  Shift JIS and one-byte gray fonts made by DWIN's tools are read and
-  written back.
+  glyph size, and bitmap font 0, the ASCII font in every width that
+  numbers read by width. degus reads and writes them, but doesn't draw
+  them.
 
 Other DGUS controls and the two-byte fonts (GB2312, GBK) are TODO, tokens
 are welcome.
@@ -94,11 +103,13 @@ are welcome.
 touches and time, and gives back the display's answers and uploads, the
 sounds it plays and the screen it draws, so tests can press buttons and
 check VPs and pixels. It draws icons from the set's ICLs, and characters
-from the set's fonts as a panel reads them: as glyphs of the control's
-size, except font 0 for numbers, which is read by width. Where a panel would
-draw garbage, such as text in font 0 or a font of another glyph size, it
-draws solid blocks, as erased flash would. DGUSII text draws with the
-set's gray fonts, their coverage mixing the text colour into the page.
+from the set's fonts as a panel reads them: a gray font 0 by size, a
+bitmap font 0 by width, anything else as glyphs of the control's size,
+laid out in the font's cells as a panel lays them out. Where a panel would
+draw garbage, such as a size a gray font 0 lacks, text in a bitmap font 0
+or a font of another glyph size, it draws solid blocks, as erased flash
+would. DGUSII text draws with the set's gray fonts, their coverage mixing
+the text colour into the page.
 Where DWIN's guide leaves the display's behaviour open,
 `crates/sim/ASSUMPTIONS.md` lists what the simulator picks.
 

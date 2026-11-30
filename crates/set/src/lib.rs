@@ -12,6 +12,9 @@
 //! [`controls`], [`font`], [`icl`] and [`wae`]. Drawing fonts takes the
 //! `render` feature, on by default.
 //!
+//! [`DwinSet::number_font`] and [`DwinSet::text_font`] say what a panel
+//! reads a control's characters from, which [`DwinSet::check`] goes by.
+//!
 //! ```no_run
 //! use degus_set::controls::{Area, KeyCode, Touch};
 //! use degus_set::icl::{IclBuilder, IclOptions, IconSource};
