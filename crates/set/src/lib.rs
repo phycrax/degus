@@ -2,7 +2,7 @@
 //! card.
 //!
 //! A [`DwinSet`] holds everything in the folder: the configuration, the
-//! controls of every page, font 0, the bitmap and gray fonts, the icon and
+//! controls of every page, the fonts by file number, the icon and
 //! audio libraries and any other files.
 //! [`DwinSet::check`] reports problems, and [`DwinSet::write`] checks the
 //! set and writes the folder. [`DwinSet::read`] reads a folder back,
@@ -49,4 +49,4 @@ pub use degus_wae as wae;
 pub use check::{Diagnostic, Location, Severity};
 pub use error::{Error, Result};
 pub use file::{CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, TOUCH_FILE};
-pub use set::{Device, DwinSet, FOLDER, SLOT_SIZE, Size, Written};
+pub use set::{Device, DwinSet, FOLDER, Font, SLOT_SIZE, Size, Written};

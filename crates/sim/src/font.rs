@@ -42,8 +42,7 @@ impl<'a> Mark<'a> {
     /// Character `code` of font `font` read as a glyph of `w` × `h`.
     pub fn sized(set: &'a DwinSet, font: u8, code: u32, w: u16, h: u16) -> Self {
         let glyph = set
-            .fonts
-            .get(&font)
+            .bitmap_font(font.into())
             .filter(|found| (found.width(), found.height()) == (w, h))
             .and_then(|found| found.glyph(code));
         match glyph {
@@ -61,8 +60,7 @@ impl<'a> Mark<'a> {
             return Self::sized(set, font, code, w.into(), h);
         }
         let glyph = set
-            .font0
-            .as_ref()
+            .bitmap_font0()
             .zip(u8::try_from(code).ok())
             .and_then(|(font0, code)| font0.glyph(w, code));
         match glyph {
@@ -173,12 +171,12 @@ mod tests {
         font0
             .set(4, b'I', Bitmap::from_fn(4, 8, |x, _| x == 1))
             .unwrap();
-        set.font0 = Some(font0);
+        set.fonts.insert(0, font0.into());
         let mut cells = BitmapFont::new(8, 2, 2);
         cells
             .set(1, Bitmap::from_rows(8, 2, &[0x01, 0xFF]).unwrap())
             .unwrap();
-        set.fonts.insert(3, cells);
+        set.fonts.insert(3, cells.into());
         set
     }
 
@@ -215,7 +213,7 @@ mod tests {
         assert_matches!(Mark::number(&set, 3, 1, 8, 2), Mark::Glyph(_));
         // Without font 0.
         let mut none = set.clone();
-        none.font0 = None;
+        none.fonts.remove(&0);
         assert_matches!(
             Mark::number(&none, 0, 'I'.into(), 4, 8),
             Mark::Solid { w: 4, h: 8 }

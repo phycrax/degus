@@ -9,10 +9,9 @@ use degus_font::{BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS, Bitmap};
 use degus_icl::Icl;
 
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, Role, TOUCH_FILE, font_name, gray_font_name, icl_name,
-    is_config_file, number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, Role, TOUCH_FILE, icl_name, is_config_file, number, wae_name,
 };
-use crate::set::{DwinSet, LayoutProblem, last_number, layout_problems};
+use crate::set::{DwinSet, Font, LayoutProblem, last_number, layout_problems};
 
 /// The background ICL of a display whose configuration names no other.
 const DEFAULT_BACKGROUND_ICL: u8 = 32;
@@ -54,10 +53,8 @@ pub enum Location {
     },
     /// The WAE of this file number.
     Wae(u8),
-    /// The bitmap font of this file number.
-    Font(u8),
-    /// The gray font of this file number.
-    GrayFont(u16),
+    /// The font of this file number.
+    Font(u16),
     /// The configuration, `T5LCFG.CFG`.
     Config,
     /// A file of [`DwinSet::files`], or one the set writes.
@@ -77,7 +74,6 @@ impl fmt::Display for Location {
             Location::Icon { icl, id } => write!(f, "{}, icon {id}", icl_name(*icl)),
             Location::Wae(file) => write!(f, "{}", wae_name(*file)),
             Location::Font(file) => write!(f, "font {file}"),
-            Location::GrayFont(file) => write!(f, "{}", gray_font_name(*file)),
             Location::Config => f.write_str(CONFIG_FILE),
             Location::File(name) => f.write_str(name),
         }
@@ -191,34 +187,32 @@ impl<'a> Checker<'a> {
                 self.error(location, message);
             }
         }
-        if set.font0.is_some() {
-            files.push((FONT0_FILE.to_owned(), BITMAP_FONT0_LEN));
-        }
         for (&file, font) in &set.fonts {
-            if file == 0 {
-                self.error(
-                    Location::Font(0),
+            let at = Location::Font(file);
+            match font {
+                Font::Bitmap(_) | Font::Gray(_) if file == 0 => self.error(
+                    at.clone(),
                     "file 0 is font 0's, which data variables read by width: give the font \
                      another number",
-                );
+                ),
+                Font::Bitmap(bitmap) if bitmap.is_empty() => {
+                    self.error(at.clone(), "has no glyphs");
+                }
+                Font::Bitmap0(_) if file != 0 => self.error(
+                    at.clone(),
+                    "panels read a bitmap font 0 by width only at file 0: give it file 0",
+                ),
+                _ => {}
             }
-            if font.is_empty() {
-                self.error(Location::Font(file), "has no glyphs");
-            }
-            let name = font_name(file, font.width(), font.height());
-            files.push((name, font.len() * font.glyph_len()));
-        }
-        for (&file, font) in &set.gray_fonts {
-            if file == 0 {
-                self.error(
-                    Location::GrayFont(0),
-                    "file 0 is font 0's, which data variables read by width: give the font \
-                     another number",
-                );
-            }
-            match font.to_bytes(file) {
-                Ok(bytes) => files.push((gray_font_name(file), bytes.len())),
-                Err(error) => self.error(Location::GrayFont(file), error.to_string()),
+            let name = font.file_name(file);
+            let len = match font {
+                Font::Bitmap(bitmap) => Ok(bitmap.len() * bitmap.glyph_len()),
+                Font::Bitmap0(_) => Ok(BITMAP_FONT0_LEN),
+                Font::Gray(_) | Font::Gray0(_) => font.to_bytes(file).map(|bytes| bytes.len()),
+            };
+            match len {
+                Ok(len) => files.push((name, len)),
+                Err(error) => self.error(at, error.to_string()),
             }
         }
         for (&file, icl) in &set.icls {
@@ -636,6 +630,9 @@ impl<'a> Checker<'a> {
             self.sized_font(at, font, width.into(), 2 * u16::from(width), chars);
             return;
         }
+        if self.set.gray_font0(0).is_some() {
+            return;
+        }
         if !BITMAP_FONT0_WIDTHS.contains(&width) {
             self.error(
                 at.clone(),
@@ -643,7 +640,7 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let Some(font0) = &self.set.font0 else {
+        let Some(font0) = self.set.bitmap_font0() else {
             // The font 0 a display comes with has all of ASCII.
             return;
         };
@@ -662,15 +659,18 @@ impl<'a> Checker<'a> {
     /// whatever was downloaded there.
     fn sized_font(&mut self, at: &Location, font: u8, width: u16, height: u16, chars: &[u8]) {
         let set = self.set;
-        let Some(found) = set.fonts.get(&font) else {
-            if set.gray_fonts.contains_key(&u16::from(font)) {
+        let file = u16::from(font);
+        let Some(found) = set.bitmap_font(file) else {
+            if let Some(gray @ Font::Gray(_)) = set.fonts.get(&file) {
                 self.error(
                     at.clone(),
                     format!(
                         "font {font} is the gray font {}, which only gray texts read",
-                        gray_font_name(font.into())
+                        gray.file_name(file)
                     ),
                 );
+            } else if set.fonts.contains_key(&file) {
+                // A font 0, which takes more than a bitmap font's rules.
             } else if set.icls.contains_key(&font) {
                 self.error(
                     at.clone(),
@@ -681,11 +681,7 @@ impl<'a> Checker<'a> {
                     at.clone(),
                     format!("font {font} is the WAE {}, not a font", wae_name(font)),
                 );
-            } else if !set
-                .files
-                .keys()
-                .any(|name| number(name) == Some(u16::from(font)))
-            {
+            } else if !set.files.keys().any(|name| number(name) == Some(file)) {
                 self.warning(
                     at.clone(),
                     format!(
@@ -770,19 +766,18 @@ impl<'a> Checker<'a> {
         let set = self.set;
         let font = text.font;
         let byte = u8::try_from(font).ok();
-        if set.gray_fonts.contains_key(&font) {
+        if set.gray_font(font).is_some() {
             // One of the set's gray fonts.
-        } else if font == 0 {
-            self.error(at.clone(), "font 0 is not a gray font");
-        } else if let Some(file) = byte.filter(|file| set.fonts.contains_key(file)) {
-            let bitmap = &set.fonts[&file];
+        } else if let Some(other) = set.fonts.get(&font) {
             self.error(
                 at.clone(),
                 format!(
-                    "font {font} is the bitmap font {}, not a gray font",
-                    font_name(file, bitmap.width(), bitmap.height())
+                    "font {font} is {}, not a gray font, so the text draws nothing",
+                    other.file_name(font)
                 ),
             );
+        } else if font == 0 {
+            self.error(at.clone(), "font 0 is not a gray font");
         } else if let Some(file) = byte.filter(|file| set.icls.contains_key(file)) {
             self.error(
                 at.clone(),

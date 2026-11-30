@@ -421,7 +421,7 @@ impl Sim {
                         text.font_height.into(),
                     );
                 }
-                Display::GrayText(text) if !self.set.gray_fonts.contains_key(&text.font) => {
+                Display::GrayText(text) if self.set.gray_font(text.font).is_none() => {
                     notes.push(format!(
                         "{at}: font {} is not one of the set's gray fonts, so its text draws \
                          its box solid, as erased flash",
@@ -436,7 +436,7 @@ impl Sim {
             }
         }
         for (at, font, width, height) in fonts {
-            match self.set.fonts.get(&font) {
+            match self.set.bitmap_font(font.into()) {
                 None => notes.push(format!(
                     "{at}: the set has no font {font}, so its characters draw as solid blocks, \
                      as erased flash"
@@ -457,7 +457,13 @@ impl Sim {
         for note in notes {
             self.note(note);
         }
-        if uses_font0 && self.set.font0.is_none() {
+        if uses_font0 && self.set.gray_font0(0).is_some() {
+            self.note_once(
+                Once::Font0,
+                "font 0 is the set's gray font 0, which the simulator does not draw yet, so \
+                 font 0 characters draw as solid blocks",
+            );
+        } else if uses_font0 && self.set.bitmap_font0().is_none() {
             self.note_once(
                 Once::Font0,
                 "the set has no font 0, so font 0 characters draw as solid blocks, as erased \

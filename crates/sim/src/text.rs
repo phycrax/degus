@@ -270,7 +270,7 @@ fn text_encoding(encoding: GrayEncoding) -> Encoding {
 pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar, set: &DwinSet) {
     let area = Rect::from_area(text.area);
     let color = rgb565(text.color);
-    let font = set.gray_fonts.get(&text.font);
+    let font = set.gray_font(text.font);
     let encoding = font.map_or(Encoding::Unicode, |font| text_encoding(font.encoding()));
     let bytes = read_text(vp, text.vp, text.length, encoding == Encoding::Unicode);
     let Some(font) = font else {

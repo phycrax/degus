@@ -9,12 +9,12 @@ use degus_set::controls::{
 };
 use degus_set::font::{
     BITMAP_FONT0_LEN, Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont,
-    GrayGlyph,
+    GrayFont0, GrayGlyph,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
 use degus_set::wae::{SampleFormat, Wae};
-use degus_set::{Device, DwinSet, Error, File, Size};
+use degus_set::{Device, DwinSet, Error, File, Font, Size};
 
 const SCREEN: Size = Size::new(800, 480);
 
@@ -60,7 +60,7 @@ fn panel() -> DwinSet {
     set.icls.insert(32, icl(&[(0, 800, 480), (1, 800, 480)]));
     set.icls.insert(40, icl(&[(0, 64, 64), (1, 64, 64)]));
     set.waes.insert(48, wae(&[0]));
-    set.font0 = Some(font0());
+    set.fonts.insert(0, font0().into());
 
     let home = set.controls.page_mut(0);
     home.touch.push(Touch::new(
@@ -183,7 +183,7 @@ fn write_refuses_a_set_with_errors() {
 #[test]
 fn reports_controls_off_the_screen() {
     let mut set = panel();
-    set.fonts.insert(12, BitmapFont::new(8, 8, 128));
+    set.fonts.insert(12, BitmapFont::new(8, 8, 128).into());
     let home = set.controls.page_mut(0);
     home.touch.push(Touch::new(
         Area::new(10, 10, 10, 50),
@@ -526,7 +526,7 @@ fn reads_files_as_the_display_does() {
     assert_eq!(read.config, set.config);
     assert_eq!(read.controls, set.controls);
     assert_eq!(read.icls, set.icls);
-    assert_eq!(read.font0, set.font0);
+    assert_eq!(read.fonts, set.fonts);
     // ICL numbers are bytes, so 300.icl stays a plain file.
     assert_eq!(
         read.files.keys().collect::<Vec<_>>(),
@@ -549,7 +549,7 @@ fn reads_font_0_by_its_number_and_length() {
     let device = Device::new(SCREEN);
     let font = font0();
     let read = DwinSet::from_files([File::new("0.bin", font.to_bytes())], device).unwrap();
-    assert_eq!(read.font0.as_ref(), Some(&font));
+    assert_eq!(read.bitmap_font0(), Some(&font));
     assert!(read.files.is_empty());
     // Written back under DWIN's name, first: it is file 0.
     assert_eq!(read.to_files().unwrap()[0].name, "0_DWIN_ASC.HZK");
@@ -557,7 +557,7 @@ fn reads_font_0_by_its_number_and_length() {
     // Font 0 has no header, so a file 0 of another length stays as it is,
     // and the check says why.
     let short = DwinSet::from_files([File::new("0_DWIN_ASC.HZK", vec![0; 1000])], device).unwrap();
-    assert_eq!(short.font0, None);
+    assert!(short.fonts.is_empty());
     assert_eq!(short.files["0_DWIN_ASC.HZK"], vec![0; 1000]);
     assert_eq!(
         check(&short),
@@ -569,7 +569,7 @@ fn reads_font_0_by_its_number_and_length() {
 
     // Other files numbered 0 are not fonts.
     let logo = DwinSet::from_files([File::new("0_logo.png", vec![1])], device).unwrap();
-    assert_eq!(logo.font0, None);
+    assert!(logo.fonts.is_empty());
     assert_eq!(check(&logo), Vec::<String>::new());
 
     let two = [
@@ -646,8 +646,8 @@ fn checks_controls_against_their_bitmap_fonts() {
         glyph.set(0, 0, true);
         digits.set(code.into(), glyph).unwrap();
     }
-    set.fonts.insert(15, digits);
-    set.fonts.insert(16, BitmapFont::new(8, 16, 128));
+    set.fonts.insert(15, digits.into());
+    set.fonts.insert(16, BitmapFont::new(8, 16, 128).into());
     let number = |font, font_size| DataVar {
         position: Point::new(10, 10),
         data_type: DataType::U16,
@@ -699,8 +699,8 @@ fn checks_controls_against_their_bitmap_fonts() {
 
     // A font at file 0, font 0's, and one without glyphs.
     let mut set = panel();
-    set.fonts.insert(0, BitmapFont::new(8, 16, 128));
-    set.fonts.insert(20, BitmapFont::new(8, 16, 0));
+    set.fonts.insert(0, BitmapFont::new(8, 16, 128).into());
+    set.fonts.insert(20, BitmapFont::new(8, 16, 0).into());
     let diagnostics = check(&set);
     assert!(
         diagnostics.contains(
@@ -724,7 +724,7 @@ fn reads_bitmap_fonts_by_their_names() {
     glyph.set(3, 4, true);
     font.set(b'0'.into(), glyph).unwrap();
     let mut set = DwinSet::new(device);
-    set.fonts.insert(15, font.clone());
+    set.fonts.insert(15, font.clone().into());
 
     // Written under a name that gives the glyph size, and read back by it.
     let files = set.to_files().unwrap();
@@ -739,7 +739,7 @@ fn reads_bitmap_fonts_by_their_names() {
 
     // Any font file's ending, in any case.
     let read = DwinSet::from_files([File::new("15_16X32.HZK", font.to_bytes())], device).unwrap();
-    assert_eq!(read.fonts.get(&15), Some(&font));
+    assert_eq!(read.bitmap_font(15), Some(&font));
 
     // Not whole glyphs, and two fonts of one number.
     assert_matches!(
@@ -764,7 +764,9 @@ fn reads_bitmap_fonts_by_their_names() {
 #[test]
 fn checks_that_the_set_s_font_0_draws_what_numbers_need() {
     let mut set = panel();
-    let font = set.font0.as_mut().unwrap();
+    let Some(Font::Bitmap0(font)) = set.fonts.get_mut(&0) else {
+        panic!("the panel has a bitmap font 0");
+    };
     for code in *b"7-g" {
         font.set(12, code, Bitmap::new(12, 24)).unwrap();
     }
@@ -798,7 +800,7 @@ fn checks_that_the_set_s_font_0_draws_what_numbers_need() {
     );
 
     // The font 0 a display comes with has every character.
-    set.font0 = None;
+    set.fonts.remove(&0);
     assert_eq!(check(&set), Vec::<String>::new());
 }
 
@@ -875,7 +877,7 @@ fn gray_text(font: u16) -> GrayTextVar {
 #[test]
 fn reads_and_writes_gray_fonts() {
     let mut set = panel();
-    set.gray_fonts.insert(24, gray_font());
+    set.fonts.insert(24, gray_font().into());
     set.controls.page_mut(0).display.push(gray_text(24).into());
     assert_eq!(check(&set), Vec::<String>::new());
 
@@ -891,8 +893,8 @@ fn reads_and_writes_gray_fonts() {
     for name in ["30_myfont.BIN", "30_16x16.bin"] {
         let named = File::new(name, gray_font().to_bytes(30).unwrap());
         let read = DwinSet::from_files([named], device).unwrap();
-        assert_eq!(read.gray_fonts.keys().collect::<Vec<_>>(), [&30], "{name}");
-        assert!(read.fonts.is_empty(), "{name}");
+        assert_eq!(read.fonts.keys().collect::<Vec<_>>(), [&30], "{name}");
+        assert_matches!(read.fonts[&30], Font::Gray(_), "{name}");
         assert_eq!(read.to_files().unwrap()[2].name, "30_gray.bin");
     }
 
@@ -905,7 +907,7 @@ fn reads_and_writes_gray_fonts() {
         File::new("gray.bin", gray_font().to_bytes(0).unwrap()),
     ];
     let read = DwinSet::from_files(others, device).unwrap();
-    assert!(read.gray_fonts.is_empty());
+    assert!(read.fonts.is_empty());
     assert_eq!(read.files.len(), 2);
 }
 
@@ -929,11 +931,74 @@ fn rejects_gray_fonts_that_do_not_read() {
     );
 }
 
+/// A gray font 0 of sizes 8 and 16, in `s` x 2 `s` cells, with a pixel in
+/// every printable character's glyph, so that every one is drawn.
+fn gray_font0() -> GrayFont0 {
+    let mut font = GrayFont0::new();
+    for size in [8, 16] {
+        let mut sized = GrayFont::new(size, 2 * size, GrayEncoding::Ascii, Depth::Four);
+        for code in b'!'..=b'~' {
+            let dot = |x, y| if (x, y) == (0, 0) { 255 } else { 0 };
+            let glyph = GrayGlyph::from_fn(size, size, 2 * size, dot);
+            sized.insert(code.into(), GrayChar::Glyph(glyph)).unwrap();
+        }
+        let space = GrayChar::Space { width: size };
+        sized.insert(u16::from(b' '), space).unwrap();
+        font.insert(size, sized).unwrap();
+    }
+    font
+}
+
+#[test]
+fn reads_and_writes_gray_fonts_0_at_any_number() {
+    let mut set = panel();
+    set.fonts.insert(0, gray_font0().into());
+    set.fonts.insert(23, gray_font0().into());
+
+    let files = set.to_files().unwrap();
+    for (file, name) in [(0, "0_gray0.bin"), (23, "23_gray0.bin")] {
+        let found = files.iter().find(|f| f.name == name).unwrap();
+        assert_eq!(found.bytes, gray_font0().to_bytes(file).unwrap());
+    }
+    let read = DwinSet::from_files(files, set.device).unwrap();
+    assert_eq!(read, set);
+
+    // Font0_16 saves it under any name: the header says what it is.
+    let device = Device::new(SCREEN);
+    let named = File::new("0_numbers.BIN", gray_font0().to_bytes(0).unwrap());
+    let read = DwinSet::from_files([named], device).unwrap();
+    assert_eq!(read.gray_font0(0), Some(&gray_font0()));
+    assert!(read.files.is_empty());
+
+    // A bitmap font 0 and a gray one are both file 0.
+    let two = [
+        File::new("0_DWIN_ASC.HZK", font0().to_bytes()),
+        File::new("0_gray0.bin", gray_font0().to_bytes(0).unwrap()),
+    ];
+    assert_matches!(
+        DwinSet::from_files(two, device),
+        Err(Error::Duplicate { .. })
+    );
+
+    // A damaged one, and an 8-bit one, which panels draw broken.
+    let good = gray_font0().to_bytes(0).unwrap();
+    let mut damaged = good.clone();
+    damaged[0x900] ^= 1;
+    let mut eight_bit = good;
+    eight_bit[14] = 1;
+    for bytes in [damaged, eight_bit] {
+        assert_matches!(
+            DwinSet::from_files([File::new("0_gray0.bin", bytes)], device),
+            Err(Error::GrayFont { name, .. }) if name == "0_gray0.bin"
+        );
+    }
+}
+
 #[test]
 fn checks_the_fonts_of_gray_texts() {
     let mut set = panel();
-    set.gray_fonts.insert(24, gray_font());
-    set.fonts.insert(30, BitmapFont::new(8, 16, 128));
+    set.fonts.insert(24, gray_font().into());
+    set.fonts.insert(30, BitmapFont::new(8, 16, 128).into());
     set.files.insert("26_dwin_gray.bin".into(), vec![0; 10]);
     let home = set.controls.page_mut(0);
     home.display.push(gray_text(0).into());
@@ -972,10 +1037,11 @@ fn checks_the_fonts_of_gray_texts() {
 
     let diagnostics = check(&set);
     let expected = [
-        "error: page 0, display control 1: font 0 is not a gray font",
+        "error: page 0, display control 1: font 0 is 0_DWIN_ASC.HZK, not a gray font, so the \
+         text draws nothing",
         "error: page 0, display control 2: font 40 is the ICL 40.icl, not a gray font",
-        "error: page 0, display control 3: font 30 is the bitmap font 30_8x16.bin, not a gray \
-         font",
+        "error: page 0, display control 3: font 30 is 30_8x16.bin, not a gray font, so the \
+         text draws nothing",
         "warning: page 0, display control 4: font 26 is 26_dwin_gray.bin, which is not a gray \
          font degus can read",
         "warning: page 0, display control 5: font 28 is not in the set: the display reads \
@@ -1012,7 +1078,7 @@ fn gray_fonts_take_their_flash() {
     // Even an empty gray font's index takes two file numbers, and file 0
     // is font 0's.
     let mut set = panel();
-    set.gray_fonts.insert(24, gray_font());
+    set.fonts.insert(24, gray_font().into());
     set.files.insert("25_data.bin".into(), vec![1]);
     let diagnostics = check(&set);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
@@ -1022,10 +1088,9 @@ fn gray_fonts_take_their_flash() {
     );
 
     let mut at_zero = panel();
-    at_zero.font0 = None;
-    at_zero.gray_fonts.insert(0, gray_font());
-    let line = "error: 0_gray.bin: file 0 is font 0's, which data variables read by width: give \
-                the font another number";
+    at_zero.fonts.insert(0, gray_font().into());
+    let line = "error: font 0: file 0 is font 0's, which data variables read by width: give the \
+                font another number";
     assert!(
         check(&at_zero).contains(&line.to_owned()),
         "{:#?}",

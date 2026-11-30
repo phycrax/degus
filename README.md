@@ -52,8 +52,7 @@ writes to an SD card and download it to the display.
 
 - A `DwinSet` holds everything in `DWIN_SET`: the configuration, the touch
   and display controls of every page, the icon and audio libraries, the
-  bitmap fonts and the gray fonts by file number, font 0, and any other
-  files.
+  fonts by file number, of all four kinds, and any other files.
 - `DwinSet::check` reports problems by location: controls off the screen,
   icons and libraries a control names but the set lacks, pages without
   a background, icons too large for the chip, files that run into each

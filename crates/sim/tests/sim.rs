@@ -110,8 +110,8 @@ fn panel() -> DwinSet {
             (2, cut_out),
         ]),
     );
-    set.font0 = Some(font0());
-    set.fonts.insert(5, text_font());
+    set.fonts.insert(0, font0().into());
+    set.fonts.insert(5, text_font().into());
 
     let home = set.controls.page_mut(0);
     home.display.push(
@@ -543,7 +543,7 @@ fn draws_solid_blocks_for_fonts_it_does_not_have() {
 
     // So does font 0 when the set has none, which is said once.
     let mut set = panel();
-    set.font0 = None;
+    set.fonts.remove(&0);
     let mut sim = Sim::new(set);
     sim.write_vp(0x1001, &[235]).unwrap();
     sim.show_page(1);
@@ -817,7 +817,7 @@ fn gray_text() -> GrayTextVar {
 /// The panel with gray font 7 and `text` as page 0's display control 4.
 fn gray_panel(text: GrayTextVar) -> DwinSet {
     let mut set = panel();
-    set.gray_fonts.insert(7, gray_font());
+    set.fonts.insert(7, gray_font().into());
     set.controls.page_mut(0).display.push(text.into());
     set
 }

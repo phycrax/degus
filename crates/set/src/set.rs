@@ -4,15 +4,18 @@ use std::path::Path;
 
 use degus_config::Config;
 use degus_controls::Controls;
-use degus_font::{BITMAP_FONT0_LEN, BitmapFont, BitmapFont0, GRAY_MAGIC, GRAY_VERSION, GrayFont};
+use degus_font::{
+    BITMAP_FONT0_LEN, BitmapFont, BitmapFont0, GRAY_FONT0_VERSION, GRAY_MAGIC, GRAY_VERSION,
+    GrayFont, GrayFont0,
+};
 use degus_icl::{Chip, Icl};
 use degus_wae::Wae;
 
 use crate::check::Diagnostic;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, Role, TOUCH_FILE, font_name, font_size,
-    gray_font_name, has_font_ending, icl_name, number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, bitmap_font0_name, font_name, font_size,
+    gray_font_name, gray_font0_name, has_font_ending, icl_name, number, wae_name,
 };
 
 /// The folder the display downloads from the root of its SD card.
@@ -70,6 +73,76 @@ impl Device {
     }
 }
 
+/// A font of a set, of one of the four kinds a panel reads. Which kind a
+/// file is decides how a panel reads it: a gray font by its header, a
+/// bitmap font by the size the control asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Font {
+    /// ASCII in sizes 4 to 255, for numbers and ASCII text. Written as
+    /// `<n>_gray0.bin`.
+    Gray0(GrayFont0),
+    /// One size, for gray texts. Written as `<n>_gray.bin`.
+    Gray(GrayFont),
+    /// Glyphs of one size, with no header. Written as `<n>_<W>x<H>.bin`,
+    /// the name giving the size.
+    Bitmap(BitmapFont),
+    /// ASCII in widths 4 to 64, with no header, which panels read by width
+    /// only at file 0. Written as `<n>_DWIN_ASC.HZK`, as DWIN's tools name
+    /// it.
+    Bitmap0(BitmapFont0),
+}
+
+impl Font {
+    /// The name a set writes the font of file number `file` under.
+    pub fn file_name(&self, file: u16) -> String {
+        match self {
+            Font::Gray0(_) => gray_font0_name(file),
+            Font::Gray(_) => gray_font_name(file),
+            Font::Bitmap(font) => font_name(file, font.width(), font.height()),
+            Font::Bitmap0(_) => bitmap_font0_name(file),
+        }
+    }
+
+    /// The font's file, for file number `file`, which sets where a gray
+    /// font's glyphs fall in flash.
+    pub fn to_bytes(&self, file: u16) -> Result<Vec<u8>> {
+        let gray_error = |source| Error::GrayFont {
+            name: self.file_name(file),
+            source,
+        };
+        Ok(match self {
+            Font::Gray0(font) => font.to_bytes(file).map_err(gray_error)?,
+            Font::Gray(font) => font.to_bytes(file).map_err(gray_error)?,
+            Font::Bitmap(font) => font.to_bytes(),
+            Font::Bitmap0(font) => font.to_bytes(),
+        })
+    }
+}
+
+impl From<GrayFont0> for Font {
+    fn from(font: GrayFont0) -> Self {
+        Font::Gray0(font)
+    }
+}
+
+impl From<GrayFont> for Font {
+    fn from(font: GrayFont) -> Self {
+        Font::Gray(font)
+    }
+}
+
+impl From<BitmapFont> for Font {
+    fn from(font: BitmapFont) -> Self {
+        Font::Bitmap(font)
+    }
+}
+
+impl From<BitmapFont0> for Font {
+    fn from(font: BitmapFont0) -> Self {
+        Font::Bitmap0(font)
+    }
+}
+
 /// Everything in a `DWIN_SET` folder, and the display it is for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DwinSet {
@@ -79,18 +152,9 @@ pub struct DwinSet {
     pub config: Option<Config>,
     /// Files 13 and 14: the touch and display controls of every page.
     pub controls: Controls,
-    /// Font 0, written as `0_DWIN_ASC.HZK`: the font data variables and the
-    /// ASCII of two-byte text read by width. Without it, the display keeps
-    /// the font 0 it has: the one it came with, unless a download replaced
-    /// it.
-    pub font0: Option<BitmapFont0>,
-    /// Bitmap fonts by file number, written as `<n>_<W>x<H>.bin`: fonts
-    /// of one glyph size, which a control reads at its own glyph size. File
-    /// 0 is font 0's.
-    pub fonts: BTreeMap<u8, BitmapFont>,
-    /// Gray fonts by file number, written as `<n>_gray.bin`: the fonts
-    /// gray texts (display control 0x16) read, and no other control.
-    pub gray_fonts: BTreeMap<u16, GrayFont>,
+    /// Fonts by file number. Without a font 0, the display keeps the font
+    /// 0 it has: the one it came with, unless a download replaced it.
+    pub fonts: BTreeMap<u16, Font>,
     /// Icon libraries by file number, written as `<n>.icl`.
     pub icls: BTreeMap<u8, Icl>,
     /// Audio libraries by file number, written as `<n>.wae`.
@@ -116,12 +180,45 @@ impl DwinSet {
             device,
             config: None,
             controls: Controls::new(),
-            font0: None,
             fonts: BTreeMap::new(),
-            gray_fonts: BTreeMap::new(),
             icls: BTreeMap::new(),
             waes: BTreeMap::new(),
             files: BTreeMap::new(),
+        }
+    }
+
+    /// The gray font 0 of file number `file`, when that is the set's font
+    /// there.
+    pub fn gray_font0(&self, file: u16) -> Option<&GrayFont0> {
+        match self.fonts.get(&file) {
+            Some(Font::Gray0(font)) => Some(font),
+            _ => None,
+        }
+    }
+
+    /// The gray font of file number `file`, when that is the set's font
+    /// there.
+    pub fn gray_font(&self, file: u16) -> Option<&GrayFont> {
+        match self.fonts.get(&file) {
+            Some(Font::Gray(font)) => Some(font),
+            _ => None,
+        }
+    }
+
+    /// The bitmap font of file number `file`, when that is the set's font
+    /// there.
+    pub fn bitmap_font(&self, file: u16) -> Option<&BitmapFont> {
+        match self.fonts.get(&file) {
+            Some(Font::Bitmap(font)) => Some(font),
+            _ => None,
+        }
+    }
+
+    /// The bitmap font 0 at file 0, when that is the set's font there.
+    pub fn bitmap_font0(&self) -> Option<&BitmapFont0> {
+        match self.fonts.get(&0) {
+            Some(Font::Bitmap0(font)) => Some(font),
+            _ => None,
         }
     }
 
@@ -155,19 +252,19 @@ impl DwinSet {
     /// - files 13 and 14 ending in `.bin` are the controls;
     /// - files ending in `.icl` and `.wae` are the libraries of their file
     ///   numbers, which are written back as `<n>.icl` and `<n>.wae`;
-    /// - file 0 ending in `.hzk`, `.dzk` or `.bin` is font 0 when it is
-    ///   [`BITMAP_FONT0_LEN`](degus_font::BITMAP_FONT0_LEN) bytes long, and is written
-    ///   back as `0_DWIN_ASC.HZK`. Font 0 has no header, so a file 0 of
-    ///   another length goes in [`DwinSet::files`], and
-    ///   [`DwinSet::check`] warns about it;
-    /// - a numbered file named `<n>_<W>x<H>` with a font file's ending,
-    ///   `.bin`, `.hzk` or `.dzk`, is the bitmap font of its number, with
-    ///   glyphs of W × H, and is written back as `<n>_<W>x<H>.bin`;
-    /// - a numbered file with a font file's ending that starts as a gray
-    ///   font does, `DGUS_2` with version 1, is the gray font of its
-    ///   number, whatever the rest of its name, and is written back as
-    ///   `<n>_gray.bin`;
+    /// - a numbered file with a font file's ending, `.bin`, `.hzk` or
+    ///   `.dzk`, that starts as a gray font does, `DGUS_2`, is the font of
+    ///   its number, whatever the rest of its name: a gray font 0 with
+    ///   version 2, a gray font with version 1;
+    /// - otherwise, file 0 with a font file's ending is a bitmap font 0
+    ///   when it is [`BITMAP_FONT0_LEN`](degus_font::BITMAP_FONT0_LEN)
+    ///   bytes long. It has no header, so a file 0 of another length goes in
+    ///   [`DwinSet::files`], and [`DwinSet::check`] warns about it;
+    /// - a numbered file named `<n>_<W>x<H>` with a font file's ending is
+    ///   the bitmap font of its number, with glyphs of W × H;
     /// - the other files go in [`DwinSet::files`].
+    ///
+    /// Fonts are written back under the names [`Font`] gives.
     ///
     /// Names are matched ignoring case. Fails on two files with the same
     /// role, and on a file that does not read.
@@ -192,44 +289,24 @@ impl DwinSet {
 
         let mut set = DwinSet::new(device);
         let (mut touch, mut display) = (None, None);
-        // The name of the gray font of each file number.
-        let mut gray_names: BTreeMap<u16, String> = BTreeMap::new();
+        // The name of the font of each file number.
+        let mut font_names: BTreeMap<u16, String> = BTreeMap::new();
         for (role, file) in files {
-            match role {
-                Role::Font(_) | Role::Other if is_gray_font(&file) => {
-                    let number = file.number().expect("gray fonts are numbered");
-                    let font =
-                        GrayFont::from_bytes(&file.bytes).map_err(|source| Error::GrayFont {
-                            name: file.name.clone(),
-                            source,
-                        })?;
-                    if let Some(first) = gray_names.insert(number, file.name.clone()) {
-                        return Err(Error::Duplicate {
-                            first,
-                            second: file.name,
-                        });
-                    }
-                    set.gray_fonts.insert(number, font);
+            if let Some(font) = read_font(role, &file)? {
+                let number = file.number().expect("fonts are numbered");
+                if let Some(first) = font_names.insert(number, file.name.clone()) {
+                    return Err(Error::Duplicate {
+                        first,
+                        second: file.name,
+                    });
                 }
+                set.fonts.insert(number, font);
+                continue;
+            }
+            match role {
                 Role::Config => set.config = Some(Config::from_bytes(&file.bytes)?),
                 Role::Touch => touch = Some(file.bytes),
                 Role::Display => display = Some(file.bytes),
-                Role::Font0 if file.bytes.len() == BITMAP_FONT0_LEN => {
-                    let font = BitmapFont0::from_bytes(&file.bytes).expect("font 0's length reads");
-                    set.font0 = Some(font);
-                }
-                Role::Font(number) => {
-                    let (width, height) =
-                        font_size(&file.name).expect("a font's name has its size");
-                    let font =
-                        BitmapFont::from_bytes(width, height, &file.bytes).map_err(|source| {
-                            Error::Font {
-                                name: file.name.clone(),
-                                source,
-                            }
-                        })?;
-                    set.fonts.insert(number, font);
-                }
                 Role::Icl(number) => {
                     let icl = Icl::from_bytes(&file.bytes).map_err(|source| Error::Icl {
                         file: number,
@@ -244,7 +321,7 @@ impl DwinSet {
                     })?;
                     set.waes.insert(number, wae);
                 }
-                Role::Font0 | Role::Other => {
+                Role::Font0 | Role::Font(_) | Role::Other => {
                     set.files.insert(file.name, file.bytes);
                 }
             }
@@ -273,20 +350,8 @@ impl DwinSet {
         let controls = self.controls.to_bytes()?;
         files.push(File::new(TOUCH_FILE, controls.touch));
         files.push(File::new(DISPLAY_FILE, controls.display));
-        if let Some(font) = &self.font0 {
-            files.push(File::new(FONT0_FILE, font.to_bytes()));
-        }
         for (&file, font) in &self.fonts {
-            let name = font_name(file, font.width(), font.height());
-            files.push(File::new(name, font.to_bytes()));
-        }
-        for (&file, font) in &self.gray_fonts {
-            let name = gray_font_name(file);
-            let bytes = font.to_bytes(file).map_err(|source| Error::GrayFont {
-                name: name.clone(),
-                source,
-            })?;
-            files.push(File::new(name, bytes));
+            files.push(File::new(font.file_name(file), font.to_bytes(file)?));
         }
         for (&file, icl) in &self.icls {
             let bytes = icl
@@ -350,14 +415,45 @@ impl DwinSet {
     }
 }
 
-/// Whether `file` is a gray font: numbered, ending as font files do, and
-/// starting as gray fonts do. WAE files share the magic, with another
-/// version.
-fn is_gray_font(file: &File) -> bool {
+/// The font `file`, whose role is `role`, holds; see
+/// [`DwinSet::from_files`]. `None` when it isn't a font.
+fn read_font(role: Role, file: &File) -> Result<Option<Font>> {
+    let gray_error = |source| Error::GrayFont {
+        name: file.name.clone(),
+        source,
+    };
+    Ok(match role {
+        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GRAY_FONT0_VERSION) => Some(
+            Font::Gray0(GrayFont0::from_bytes(&file.bytes).map_err(gray_error)?),
+        ),
+        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GRAY_VERSION) => Some(
+            Font::Gray(GrayFont::from_bytes(&file.bytes).map_err(gray_error)?),
+        ),
+        Role::Font0 if file.bytes.len() == BITMAP_FONT0_LEN => Some(Font::Bitmap0(
+            BitmapFont0::from_bytes(&file.bytes).expect("a bitmap font 0's length reads"),
+        )),
+        Role::Font(_) => {
+            let (width, height) = font_size(&file.name).expect("a font's name has its size");
+            let font = BitmapFont::from_bytes(width, height, &file.bytes).map_err(|source| {
+                Error::Font {
+                    name: file.name.clone(),
+                    source,
+                }
+            })?;
+            Some(Font::Bitmap(font))
+        }
+        _ => None,
+    })
+}
+
+/// Whether `file` is a gray font of `version`: numbered, ending as font
+/// files do, and starting as gray fonts do. WAE files share the magic,
+/// with another version.
+pub(crate) fn is_gray(file: &File, version: u8) -> bool {
     file.number().is_some()
         && has_font_ending(&file.name)
         && file.bytes.starts_with(&GRAY_MAGIC)
-        && file.bytes.get(12) == Some(&GRAY_VERSION)
+        && file.bytes.get(12) == Some(&version)
 }
 
 /// Numbered files by number, then the others by name.

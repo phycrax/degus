@@ -164,7 +164,7 @@ fn panel() -> DwinSet {
             (1, page(Rgb([240, 180, 40]))),
         ]),
     );
-    set.font0 = Some(digits(32));
+    set.fonts.insert(0, digits(32).into());
 
     let home = set.controls.page_mut(0);
     home.display.push(
