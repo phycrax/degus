@@ -160,8 +160,9 @@ pub struct DataVar {
     /// Character width in pixels.
     pub font_size: u8,
     pub align: Align,
-    /// Adjust character spacing automatically.
-    pub auto_spacing: bool,
+    /// The editor's "auto adjust character spacing" sets
+    /// [`Spacing::Proportional`].
+    pub spacing: Spacing,
     /// Draw leading zeros ("Display Invalid Zero").
     pub leading_zeros: bool,
     pub integer_digits: u8,
@@ -182,7 +183,7 @@ impl Default for DataVar {
             font: 0,
             font_size: 8,
             align: Align::default(),
-            auto_spacing: false,
+            spacing: Spacing::Cells,
             leading_zeros: false,
             integer_digits: 2,
             decimal_digits: 0,
@@ -201,6 +202,23 @@ pub enum Align {
     Left = 0,
     Right = 1,
     Center = 2,
+}
+
+/// How characters follow one another along a line.
+///
+/// Data variables, text displays and gray texts each keep this in bit 7
+/// of a byte, but a text display's bit means the opposite of a gray
+/// text's: a panel draws a text display in cells when it is clear and a
+/// gray text in cells when it is set. DWIN's guide describes the text
+/// display's bit the wrong way round (§7.13.1); its editor's checkbox has it
+/// right. `char_spacing` adds to the advance either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spacing {
+    /// Each character takes a whole cell of the font, its glyph at the
+    /// cell's left.
+    Cells,
+    /// Each character takes its glyph's own width.
+    Proportional,
 }
 
 /// How a data variable reads its VP.
@@ -246,11 +264,9 @@ pub struct TextVar {
     pub font_height: u8,
     pub align: TextAlign,
     pub vertical_align: VerticalAlign,
-    /// Give each character its whole cell, `font_width` wide, instead of
-    /// fitting the spacing to its shape (DWIN's guide, §7.13.1). The DGUS
-    /// editor's checkbox for this bit reads "adjust character spacing", the
-    /// other way round.
-    pub fixed_width: bool,
+    /// The editor's "adjust character spacing" sets
+    /// [`Spacing::Proportional`].
+    pub spacing: Spacing,
     pub char_spacing: u8,
     pub line_spacing: u8,
 }
@@ -271,7 +287,7 @@ impl Default for TextVar {
             font_height: 8,
             align: TextAlign::default(),
             vertical_align: VerticalAlign::default(),
-            fixed_width: false,
+            spacing: Spacing::Cells,
             char_spacing: 0,
             line_spacing: 0,
         }
@@ -303,9 +319,7 @@ pub struct GrayTextVar {
     /// draws them as they are. At most [`MAX_SCALE`]. The editor shows it
     /// as a percentage, `scale × 100 / 16`.
     pub scale: u8,
-    /// Give each character its whole cell instead of fitting the spacing
-    /// to its shape, as [`TextVar::fixed_width`] does.
-    pub fixed_width: bool,
+    pub spacing: Spacing,
     pub char_spacing: u8,
     pub line_spacing: u8,
     /// Right and centred alignment work for a single line only.
@@ -323,7 +337,7 @@ impl Default for GrayTextVar {
             length: 2,
             font: 0,
             scale: 16,
-            fixed_width: false,
+            spacing: Spacing::Proportional,
             char_spacing: 0,
             line_spacing: 0,
             align: Align::default(),
@@ -456,7 +470,7 @@ impl Display {
                 put_u16(&mut r, 12, data.color);
                 r[14] = data.font;
                 r[15] = data.font_size;
-                r[16] = u8::from(data.auto_spacing) << 7
+                r[16] = u8::from(data.spacing == Spacing::Proportional) << 7
                     | u8::from(data.leading_zeros) << 6
                     | u8::from(data.align);
                 r[17] = data.integer_digits;
@@ -477,7 +491,7 @@ impl Display {
                 r[25] = text.font;
                 r[26] = text.font_width;
                 r[27] = text.font_height;
-                r[28] = u8::from(text.fixed_width) << 7
+                r[28] = u8::from(text.spacing == Spacing::Proportional) << 7
                     | u8::from(text.align) << 5
                     | u8::from(text.vertical_align) << 4
                     | u8::from(text.encoding);
@@ -500,7 +514,7 @@ impl Display {
                 text.area.write(&mut r, 16);
                 put_u16(&mut r, 24, text.length);
                 put_u16(&mut r, 26, text.font);
-                r[28] = u8::from(text.fixed_width) << 7 | text.scale;
+                r[28] = u8::from(text.spacing == Spacing::Cells) << 7 | text.scale;
                 r[29] = text.char_spacing;
                 r[30] = text.line_spacing;
                 r[31] = text.align.into();
@@ -573,7 +587,7 @@ impl Display {
                     font: r[14],
                     font_size: r[15],
                     align: Align::try_from(r[16] & 0x3F).ok()?,
-                    auto_spacing: r[16] & 0x80 != 0,
+                    spacing: spacing(r[16], Spacing::Proportional),
                     leading_zeros: r[16] & 0x40 != 0,
                     integer_digits: r[17],
                     decimal_digits: r[18],
@@ -597,7 +611,7 @@ impl Display {
                 font_height: r[27],
                 align: TextAlign::try_from(r[28] >> 5 & 0x03).ok()?,
                 vertical_align: VerticalAlign::try_from(r[28] >> 4 & 0x01).ok()?,
-                fixed_width: r[28] & 0x80 != 0,
+                spacing: spacing(r[28], Spacing::Proportional),
                 char_spacing: r[29],
                 line_spacing: r[30],
             }),
@@ -617,7 +631,7 @@ impl Display {
                     length: get_u16(r, 24),
                     font: get_u16(r, 26),
                     scale: r[28] & MAX_SCALE,
-                    fixed_width: r[28] & 0x80 != 0,
+                    spacing: spacing(r[28], Spacing::Cells),
                     char_spacing: r[29],
                     line_spacing: r[30],
                     align: Align::try_from(r[31]).ok()?,
@@ -655,6 +669,15 @@ fn flag(byte: u8) -> Option<bool> {
         0 => Some(false),
         1 => Some(true),
         _ => None,
+    }
+}
+
+/// The spacing in bit 7 of `byte`, `set` when the bit is set.
+fn spacing(byte: u8, set: Spacing) -> Spacing {
+    match (byte & 0x80 != 0, set) {
+        (true, set) => set,
+        (false, Spacing::Cells) => Spacing::Proportional,
+        (false, Spacing::Proportional) => Spacing::Cells,
     }
 }
 

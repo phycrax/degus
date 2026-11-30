@@ -9,7 +9,7 @@ use degus_codec::{Address, Crc, MAX_FRAME, Request, Response};
 use degus_set::config::{Audio, Config};
 use degus_set::controls::{
     Align, Area, DataInput, DataVar, Display, Encoding, GrayTextVar, IconVar, KeyCode, Keyboard,
-    Point, ProgressBar, TextVar, Touch, TouchAction, rgb565,
+    Point, ProgressBar, Spacing, TextVar, Touch, TouchAction, rgb565,
 };
 use degus_set::font::{
     Bitmap, BitmapFont, Depth, Font0, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
@@ -491,27 +491,28 @@ fn draws_numbers_text_and_bars() {
 
     // Font 0 at width 8: one cell per character, from the position on.
     assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), [10, 18, 26, 34]);
-    // Adjusted spacing: each character takes only its inked column.
-    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 61, 62, 63]);
+    // Text in cells, by default: each character takes its 8-wide cell.
+    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76, 84]);
     // The bar fills the left half, and its rate VP says so.
     assert_near(&fb, 30, 105, YELLOW);
     assert_near(&fb, 90, 105, NAVY);
     assert_eq!(sim.vp().get(0x1004), 50);
 
-    // Right-aligned in the field of `000.0`, and fixed-width text.
+    // Right-aligned in the field of `000.0`, and proportional text: each
+    // character takes its inked column, plus the spacing.
     let mut set = panel();
     let page = set.controls.page_mut(0);
     if let Display::Data(data) = &mut page.display[1] {
         data.align = Align::Right;
     }
     if let Display::Text(text) = &mut page.display[2] {
-        text.fixed_width = true;
+        text.spacing = Spacing::Proportional;
         text.char_spacing = 3;
     }
     sim.reload(set);
     let fb = sim.render();
     assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), [18, 26, 34, 42]);
-    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76, 84]);
+    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 64, 68, 72]);
 }
 
 #[test]
@@ -619,7 +620,7 @@ fn numbers_read_other_fonts_at_their_size() {
 
 #[test]
 fn two_byte_text_reads_ascii_from_font_0_by_width() {
-    // ASCII at half the width: font 0's 8 × 16 glyphs.
+    // ASCII at half the width: font 0's 8 × 16 glyphs, each in its cell.
     let mut set = panel();
     if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
         text.encoding = Encoding::Gbk;
@@ -631,7 +632,7 @@ fn two_byte_text_reads_ascii_from_font_0_by_width() {
     assert_eq!(notes(&mut sim), Vec::<String>::new());
     sim.write_vp(0x2000, &[0x4142, 0x4344]).unwrap(); // ABCD
     let fb = sim.render();
-    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 61, 62, 63]);
+    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76, 84]);
 }
 
 #[test]

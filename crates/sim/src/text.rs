@@ -2,7 +2,9 @@
 //! as DWIN's guide describes (§7.13, §7.18).
 
 use degus_set::DwinSet;
-use degus_set::controls::{Align, Encoding, GrayTextVar, TextAlign, TextVar, VerticalAlign};
+use degus_set::controls::{
+    Align, Encoding, GrayTextVar, Spacing, TextAlign, TextVar, VerticalAlign,
+};
 use degus_set::font::{GrayChar, GrayEncoding};
 use degus_set::icl::image::{Rgb, RgbImage};
 
@@ -203,20 +205,17 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
             _ => {
                 let mark = mark(code, text, set);
                 let cell = i32::from(mark.width());
-                // ASSUME: with fixed widths the spacing is not added, as
-                // DWIN's editor previews it; with adjusted spacing a
-                // character takes its inked columns, or its whole cell when
-                // it draws nothing.
-                let (from, width, spacing) = match (text.fixed_width, mark.ink()) {
-                    (true, _) => (0, cell, 0),
-                    (false, Some((start, end))) => (start, i32::from(end - start), 1),
-                    (false, None) => (0, cell, 1),
+                // Proportional, a character takes its inked columns, or its
+                // whole cell when it draws nothing.
+                let (from, width) = match (text.spacing, mark.ink()) {
+                    (Spacing::Proportional, Some((start, end))) => (start, i32::from(end - start)),
+                    _ => (0, cell),
                 };
                 Some(Item::Char(Placed {
                     mark: Some(mark),
                     from,
                     width,
-                    advance: width + spacing * i32::from(text.char_spacing),
+                    advance: width + i32::from(text.char_spacing),
                 }))
             }
         });
@@ -268,8 +267,6 @@ fn text_encoding(encoding: GrayEncoding) -> Encoding {
 // ASSUME: a code the font has no entry for draws nothing and takes no
 // room; a carriage return entry draws nothing.
 // ASSUME: the font's glyph alignment byte changes nothing.
-// ASSUME: with fixed widths each character takes the font's glyph width
-// and the spacing is not added, as text displays draw.
 pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar, set: &DwinSet) {
     let area = Rect::from_area(text.area);
     let color = rgb565(text.color);
@@ -288,19 +285,15 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
     let scale = text.scale;
     let cell = i32::from(scaled(font.width().into(), scale));
     let place = |mark, width: u8| {
-        let (width, spacing) = if text.fixed_width {
-            (cell, 0)
-        } else {
-            (
-                i32::from(scaled(width.into(), scale)),
-                i32::from(text.char_spacing),
-            )
+        let width = match text.spacing {
+            Spacing::Cells => cell,
+            Spacing::Proportional => i32::from(scaled(width.into(), scale)),
         };
         Item::Char(Placed {
             mark,
             from: 0,
             width,
-            advance: width + spacing,
+            advance: width + i32::from(text.char_spacing),
         })
     };
     let items =

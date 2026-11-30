@@ -65,10 +65,8 @@ Display controls:
 - Unicode text reads its font as one-byte text does, glyph by UTF-16 unit
   from 0. (`text.rs`)
 - Text ends at `00 00` wherever it would end at `FF FF`. (`text.rs`)
-- Text with fixed character widths adds no character spacing, as DWIN's
-  editor previews it. With adjusted spacing, each character takes its
-  inked columns plus the spacing, and one that draws nothing takes its
-  whole cell. (`text.rs`)
+- In proportional text, a character that draws nothing takes its whole
+  cell. (`text.rs`)
 - Right-to-left text draws like right-aligned text. (`text.rs`)
 
 Gray texts (DGUSII text, `5A 16`):
@@ -81,8 +79,6 @@ Gray texts (DGUSII text, `5A 16`):
   plus the character spacing, a line feed entry starts a line, a carriage
   return entry draws nothing. A code without an entry draws nothing and
   takes no room. (`text.rs`)
-- With fixed character widths, each character takes the font's glyph
-  width and no spacing, as text displays draw. (`text.rs`)
 - A glyph mixes the text colour into the page by its coverage. (`font.rs`)
 - The scale draws glyphs, their widths and the line at `scale` / 16 of the
   font's size, rounded down, each pixel the nearest of the glyph's.
@@ -123,9 +119,7 @@ UART frames:
   the box, and `FF FF` may start mid-word. CR LF breaks a line. Alignment
   applies to a single line only. In the two-byte encodings, ASCII takes
   the ASCII font at half the width; in the one-byte encoding and Unicode,
-  every character takes the other font. Bit 7 of the encoding byte fixes
-  each character to its cell when set, and adjusts the spacing when clear
-  (§7.13).
+  every character takes the other font (§7.13).
 - A data input draws right-aligned, `position` being the top right of the
   cursor. A number outside the limits is dropped like a cancel (§6.2).
 - `0x0084` `5A 01 <page>` switches page unless the page has no image, and
@@ -166,6 +160,11 @@ Each with fonts drawn mirrored, so the panel showed which file it read.
   font 0's layout puts it. Data variables read font 0 so, and text in GBK
   reads its ASCII so from `ascii_font` 0: at 32 × 32, ASCII drew clean at
   16 × 32. (`font.rs`, `render.rs`, `text.rs`)
+- Spacing, bit 7 of the encoding byte: a text display draws each character
+  in its cell when the bit is clear, and at its glyph's width when it is
+  set, the opposite of what the guide says (§7.13.1). A gray text is the
+  other way round. Either way, `char_spacing` adds to every character's
+  advance. (`text.rs`)
 
 ## Not simulated
 

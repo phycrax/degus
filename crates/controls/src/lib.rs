@@ -63,7 +63,7 @@ pub use color::rgb565;
 pub use controls::{ControlFiles, Controls, MAX_DISPLAYS_PER_PAGE, MAX_PAGES, PageControls};
 pub use display::{
     Align, BarDataType, BarDirection, DataType, DataVar, Display, Encoding, GrayTextVar, IconVar,
-    LayerMode, MAX_SCALE, ProgressBar, TextAlign, TextVar, VerticalAlign,
+    LayerMode, MAX_SCALE, ProgressBar, Spacing, TextAlign, TextVar, VerticalAlign,
 };
 pub use error::{Error, Result};
 pub use geom::{Area, Point};

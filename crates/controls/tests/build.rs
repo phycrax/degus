@@ -3,8 +3,8 @@ use std::assert_matches;
 use degus_controls::{
     Align, Area, BarDataType, BarDirection, Controls, CursorColor, DataInput, DataType, DataVar,
     Display, Encoding, Error, GrayTextVar, IconVar, InputDataType, KeyCode, KeyTarget, Keyboard,
-    LayerMode, MAX_SCALE, PageControls, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction,
-    VerticalAlign, key,
+    LayerMode, MAX_SCALE, PageControls, Point, ProgressBar, Spacing, TextAlign, TextVar, Touch,
+    TouchAction, VerticalAlign, key,
 };
 use hex_literal::hex;
 
@@ -186,7 +186,7 @@ fn gray_text_records_follow_the_editor_layout() {
         GrayTextVar {
             sp: Some(0x6000),
             popup_menu: true,
-            fixed_width: true,
+            spacing: Spacing::Cells,
             scale: MAX_SCALE,
             ..text
         }
@@ -426,7 +426,7 @@ fn every_field() -> Controls {
             font: 2,
             font_size: 32,
             align: Align::Center,
-            auto_spacing: true,
+            spacing: Spacing::Proportional,
             leading_zeros: true,
             integer_digits: 4,
             decimal_digits: 2,
@@ -450,7 +450,7 @@ fn every_field() -> Controls {
             font_height: 48,
             align: TextAlign::RightToLeft,
             vertical_align: VerticalAlign::Center,
-            fixed_width: true,
+            spacing: Spacing::Proportional,
             char_spacing: 2,
             line_spacing: 4,
         }
