@@ -64,6 +64,24 @@ fn glyphs_sit_where_the_spec_puts_them() {
 }
 
 #[test]
+fn each_width_is_a_bitmap_font_in_the_file() {
+    let font = patterned();
+    let bytes = font.to_bytes();
+    for width in [4, 9, 64] {
+        let size = font.size(width).unwrap();
+        assert_eq!(
+            (size.width(), size.height()),
+            (width.into(), 2 * u16::from(width))
+        );
+        assert_eq!(size.len(), 128);
+        let at = offset(width, 0);
+        assert_eq!(&bytes[at..at + 128 * size.glyph_len()], size.to_bytes());
+        assert_eq!(size.glyph(65), font.glyph(width, 65));
+    }
+    assert!(font.size(3).is_none() && font.size(65).is_none());
+}
+
+#[test]
 fn rows_are_most_significant_bit_first_and_padded() {
     let mut glyph = Bitmap::new(12, 24);
     glyph.set(0, 0, true);
@@ -127,6 +145,7 @@ fn bad_files_widths_codes_and_sizes_are_errors() {
         font.set(8, 65, Bitmap::new(8, 15)),
         Err(Error::GlyphSize {
             width: 8,
+            height: 16,
             got_width: 8,
             got_height: 15
         })
@@ -134,10 +153,7 @@ fn bad_files_widths_codes_and_sizes_are_errors() {
     assert_eq!(font.glyph(3, 0), None);
     assert_eq!(font.glyph(8, 128), None);
     let error = font.set(8, 65, Bitmap::new(9, 16)).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "font 0's glyphs of width 8 are 8x16, not 9x16"
-    );
+    assert_eq!(error.to_string(), "the font's glyphs are 8x16, not 9x16");
 }
 
 #[test]

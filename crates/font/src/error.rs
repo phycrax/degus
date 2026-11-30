@@ -18,16 +18,26 @@ pub enum Error {
     Font0Width(u8),
     #[error("font 0 has codes 0 to 127, not {0}")]
     Font0Code(u8),
-    #[error("font 0's glyphs of width {width} are {width}x{}, not {got_width}x{got_height}", 2 * u16::from(*width))]
+    #[error("the font's glyphs are {width}x{height}, not {got_width}x{got_height}")]
     GlyphSize {
-        width: u8,
+        width: u16,
+        height: u16,
         got_width: u16,
         got_height: u16,
     },
+    #[error("the font has {len} glyphs, for codes 0 to {}, not {code}", len.saturating_sub(1))]
+    Code { code: u32, len: usize },
+    #[error("a font's glyphs can't be {width}x{height}")]
+    EmptyGlyphs { width: u16, height: u16 },
+    #[error("{len} bytes are not whole {width}x{height} glyphs")]
+    Length { width: u16, height: u16, len: usize },
+    #[error("{0:?} is past U+FFFF, the last code a text control reads")]
+    PastLastCode(char),
     #[cfg(feature = "render")]
-    #[error("font 0, width {width}: {source}")]
+    #[error("{width}x{height} glyphs: {source}")]
     Render {
-        width: u8,
+        width: u16,
+        height: u16,
         #[source]
         source: degus_glyph::Error,
     },

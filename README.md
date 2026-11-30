@@ -71,10 +71,14 @@ The formats it writes, and reads back:
   text display and progress bar. Other controls in files made by DWIN's
   tools are kept as they are;
 - panel configuration, `T5LCFG.CFG`;
-- font 0, the ASCII font data variables and text controls use, drawn from
-  a TrueType or OpenType font with hinting for 1-bit pixels.
+- bitmap fonts, 1 bit per pixel, drawn from a TrueType or OpenType font
+  with hinting for 1-bit pixels: fonts of one glyph size, which controls
+  read at their own glyph size, and font 0, the ASCII font in every size
+  that data variables read by width. Text reads font 0 as one glyph size
+  too, so in font 0 it comes out garbled.
 
-Other DGUS controls and the other fonts are TODO, tokens are welcome.
+Other DGUS controls and the two-byte fonts (GB2312, GBK) are TODO, tokens
+are welcome.
 
 ## Simulating the display
 
@@ -173,7 +177,7 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-wae` | WAE audio libraries. |
 | `degus-controls` | Touch (13) and display (14) control files. |
 | `degus-config` | `T5LCFG.CFG`. |
-| `degus-font` | Font files: font 0 for now. |
+| `degus-font` | Bitmap fonts: font 0 and fonts of one glyph size. |
 | `degus-glyph` | Draws TrueType and OpenType glyphs for bitmap fonts. |
 | `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
 | `degus-serde` | VP values, with serde. `no_std`. |

@@ -4,7 +4,9 @@
 mod ttf;
 
 use degus_font::glyph::Face;
-use degus_font::{Bitmap, Font0, Font0Options};
+use std::assert_matches;
+
+use degus_font::{Bitmap, BitmapFont, BitmapOptions, Error, Font0, Font0Options};
 use ttf::{TestFont, glyph, rect};
 
 /// A monospaced font whose em is as tall as its line and twice its
@@ -114,4 +116,61 @@ fn hinted_fonts_draw_at_every_width() {
         assert!(!zero.is_blank(), "width {width}");
         assert!(font.glyph(width, b' ').unwrap().is_blank());
     }
+}
+
+/// Columns `x0..x1` of rows `y0..y1` set, in a `width` × `height` glyph.
+fn cell(width: u16, height: u16, (x0, x1): (u16, u16), (y0, y1): (u16, u16)) -> Bitmap {
+    Bitmap::from_fn(width, height, |x, y| {
+        (x0..x1).contains(&x) && (y0..y1).contains(&y)
+    })
+}
+
+fn bitmap_options(width: u16, height: u16) -> BitmapOptions {
+    BitmapOptions {
+        hinting: false,
+        ..BitmapOptions::new(width, height)
+    }
+}
+
+#[test]
+fn bitmap_fonts_draw_as_font_0_does_at_their_size() {
+    let options = BitmapOptions {
+        size: Some(20.0),
+        ..bitmap_options(10, 20)
+    };
+    let font = BitmapFont::render(&face(), "0g|".chars(), &options).unwrap();
+    let font0 = Font0::render(&face(), &unhinted()).unwrap();
+    for ch in "0g|".chars() {
+        assert_eq!(font.glyph(ch.into()), font0.glyph(10, ch as u8), "{ch:?}");
+    }
+    // Codes 0 to '|', the highest drawn; the others are blank.
+    assert_eq!(font.len(), usize::from(b'|') + 1);
+    assert!(font.glyph('A'.into()).unwrap().is_blank());
+}
+
+#[test]
+fn bitmap_fonts_fit_glyphs_of_any_shape() {
+    // 12 × 16: the 16-row line fits before the 0.5 em advance fills 12
+    // columns, so 16 px per em, and the baseline is under row 12. '0' spans
+    // x 1.6 to 6.4 of its 8 px advance, centred: 3.6 to 8.4.
+    let font = BitmapFont::render(&face(), ['0'], &bitmap_options(12, 16)).unwrap();
+    let zero = font.glyph('0'.into()).unwrap();
+    assert_eq!(zero, &cell(12, 16, (4, 8), (2, 13)), "{zero:#?}");
+}
+
+#[test]
+fn bitmap_fonts_take_codes_to_u_ffff_and_glyphs_with_pixels() {
+    assert_matches!(
+        BitmapFont::render(&face(), ['😀'], &bitmap_options(16, 16)),
+        Err(Error::PastLastCode('😀'))
+    );
+    assert_matches!(
+        BitmapFont::render(&face(), ['0'], &bitmap_options(16, 0)),
+        Err(Error::EmptyGlyphs {
+            width: 16,
+            height: 0
+        })
+    );
+    let empty = BitmapFont::render(&face(), [], &bitmap_options(16, 16)).unwrap();
+    assert!(empty.is_empty());
 }
