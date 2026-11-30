@@ -1,12 +1,13 @@
-//! Text displays: the text in VPs, laid out in the text box as DWIN's
-//! guide describes (§7.13).
+//! Text displays and gray texts: the text in VPs, laid out in the text box
+//! as DWIN's guide describes (§7.13, §7.18).
 
 use degus_set::DwinSet;
-use degus_set::controls::{Encoding, TextAlign, TextVar, VerticalAlign};
-use degus_set::icl::image::RgbImage;
+use degus_set::controls::{Align, Encoding, GrayTextVar, TextAlign, TextVar, VerticalAlign};
+use degus_set::font::{GrayChar, GrayEncoding};
+use degus_set::icl::image::{Rgb, RgbImage};
 
-use crate::draw::{Rect, rgb565};
-use crate::font::Mark;
+use crate::draw::{Rect, fill, rgb565};
+use crate::font::{Mark, scaled};
 use crate::vp::VpSpace;
 
 /// A character code as the text stores it.
@@ -32,11 +33,17 @@ impl Code {
 /// The guide's examples end text with `FF FF` after an odd number of bytes
 /// as well as after an even one, so the marks are found byte by byte. In
 /// UTF-16 they are whole units.
-// ASSUME: `00 00` ends text anywhere `FF FF` does.
 pub(crate) fn text_bytes(vp: &VpSpace, text: &TextVar) -> Vec<u8> {
-    let mut bytes = vp.bytes(text.vp, text.length.into());
+    read_text(vp, text.vp, text.length, text.encoding == Encoding::Unicode)
+}
+
+/// The bytes of a text stored from `at`: at most `length`, ending before
+/// the end mark, which in UTF-16 (`units`) is a whole unit.
+// ASSUME: `00 00` ends text anywhere `FF FF` does.
+fn read_text(vp: &VpSpace, at: u16, length: u16, units: bool) -> Vec<u8> {
+    let mut bytes = vp.bytes(at, length.into());
     let is_mark = |pair: &[u8; 2]| matches!(pair, [0x00, 0x00] | [0xFF, 0xFF]);
-    let end = if text.encoding == Encoding::Unicode {
+    let end = if units {
         let (units, _) = bytes.as_chunks::<2>();
         units.iter().position(is_mark).map(|i| 2 * i)
     } else {
@@ -104,7 +111,8 @@ fn mark<'a>(code: Code, text: &TextVar, set: &'a DwinSet) -> Mark<'a> {
 
 /// A character placed on a line.
 struct Placed<'a> {
-    mark: Mark<'a>,
+    /// What it draws, if anything: a gray font's space draws nothing.
+    mark: Option<Mark<'a>>,
     /// The first column drawn.
     from: u16,
     /// Pixels the character itself takes.
@@ -113,65 +121,106 @@ struct Placed<'a> {
     advance: i32,
 }
 
-/// Draws a text display from the VPs.
-pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &DwinSet) {
-    let area = Rect::from_area(text.area);
-    let color = rgb565(text.color);
-    let line_h = i32::from(text.font_height);
-    let fixed = text.fixed_width;
+/// What a code of the text is to the layout.
+enum Item<'a> {
+    Char(Placed<'a>),
+    /// A line feed.
+    Break,
+}
 
-    // Break into lines at line feeds and at the box's right edge.
+/// The lines `items` make in a box `w` wide: broken at line feeds, and
+/// before a character that would cross the box's right edge.
+fn break_lines<'a>(items: impl IntoIterator<Item = Item<'a>>, w: i32) -> Vec<Vec<Placed<'a>>> {
     let mut lines: Vec<Vec<Placed>> = vec![Vec::new()];
     let mut x = 0;
-    for code in codes(&text_bytes(vp, text), text.encoding) {
-        match code.value() {
-            0x0D => continue,
-            0x0A => {
+    for item in items {
+        let placed = match item {
+            Item::Break => {
                 lines.push(Vec::new());
                 x = 0;
                 continue;
             }
-            _ => {}
-        }
-        let mark = mark(code, text, set);
-        let cell = i32::from(mark.width());
-        // ASSUME: with fixed widths the spacing is not added, as DWIN's
-        // editor previews it; with adjusted spacing a character takes its
-        // inked columns, or its whole cell when it draws nothing.
-        let placed = match (fixed, mark.ink()) {
-            (true, _) => Placed {
-                mark,
-                from: 0,
-                width: cell,
-                advance: cell,
-            },
-            (false, Some((start, end))) => Placed {
-                mark,
-                from: start,
-                width: i32::from(end - start),
-                advance: i32::from(end - start) + i32::from(text.char_spacing),
-            },
-            (false, None) => Placed {
-                mark,
-                from: 0,
-                width: cell,
-                advance: cell + i32::from(text.char_spacing),
-            },
+            Item::Char(placed) => placed,
         };
         let mut line = lines.last_mut().expect("there is always a line");
-        if !line.is_empty() && x + placed.width > area.w {
+        if !line.is_empty() && x + placed.width > w {
             line = lines.push_mut(Vec::new());
             x = 0;
         }
         x += placed.advance;
         line.push(placed);
     }
-    let line_width = |line: &[Placed]| -> i32 {
-        match line.split_last() {
-            Some((last, rest)) => rest.iter().map(|p| p.advance).sum::<i32>() + last.width,
-            None => 0,
+    lines
+}
+
+/// The pixels a line takes: its characters' advances, but the last one's
+/// width.
+fn line_width(line: &[Placed]) -> i32 {
+    match line.split_last() {
+        Some((last, rest)) => rest.iter().map(|p| p.advance).sum::<i32>() + last.width,
+        None => 0,
+    }
+}
+
+/// Draws `lines` in `area` from row `y` on, each `line_h` high and
+/// `line_spacing` apart, moved right by `align` of the free width. A line
+/// that doesn't fit the box is not drawn, nor any after it.
+#[allow(clippy::too_many_arguments)]
+fn draw_lines(
+    fb: &mut RgbImage,
+    lines: &[Vec<Placed>],
+    area: Rect,
+    mut y: i32,
+    line_h: i32,
+    line_spacing: i32,
+    color: Rgb<u8>,
+    align: impl Fn(i32) -> i32,
+) {
+    for line in lines {
+        if y + line_h > area.bottom() {
+            break;
         }
-    };
+        let mut x = area.x + align((area.w - line_width(line)).max(0));
+        for placed in line {
+            if let Some(mark) = placed.mark {
+                mark.draw(fb, x, y, placed.from, area, color);
+            }
+            x += placed.advance;
+        }
+        y += line_h + line_spacing;
+    }
+}
+
+/// Draws a text display from the VPs.
+pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &DwinSet) {
+    let area = Rect::from_area(text.area);
+    let line_h = i32::from(text.font_height);
+    let items = codes(&text_bytes(vp, text), text.encoding)
+        .into_iter()
+        .filter_map(|code| match code.value() {
+            0x0D => None,
+            0x0A => Some(Item::Break),
+            _ => {
+                let mark = mark(code, text, set);
+                let cell = i32::from(mark.width());
+                // ASSUME: with fixed widths the spacing is not added, as
+                // DWIN's editor previews it; with adjusted spacing a
+                // character takes its inked columns, or its whole cell when
+                // it draws nothing.
+                let (from, width, spacing) = match (text.fixed_width, mark.ink()) {
+                    (true, _) => (0, cell, 0),
+                    (false, Some((start, end))) => (start, i32::from(end - start), 1),
+                    (false, None) => (0, cell, 1),
+                };
+                Some(Item::Char(Placed {
+                    mark: Some(mark),
+                    from,
+                    width,
+                    advance: width + spacing * i32::from(text.char_spacing),
+                }))
+            }
+        });
+    let lines = break_lines(items, area.w);
 
     // Alignment applies to a single line only (§7.13.1).
     let single = lines.len() == 1;
@@ -179,25 +228,113 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
     if single && text.vertical_align == VerticalAlign::Center {
         y += (area.h - line_h).max(0) / 2;
     }
-    for line in &lines {
-        if y + line_h > area.bottom() {
-            break;
-        }
-        let free = (area.w - line_width(line)).max(0);
-        // ASSUME: right to left draws like right alignment.
-        let mut x = area.x
-            + match text.align {
-                _ if !single => 0,
-                TextAlign::Left => 0,
-                TextAlign::Right | TextAlign::RightToLeft => free,
-                TextAlign::Center => free / 2,
-            };
-        for placed in line {
-            placed.mark.draw(fb, x, y, placed.from, area, color);
-            x += placed.advance;
-        }
-        y += line_h + i32::from(text.line_spacing);
+    // ASSUME: right to left draws like right alignment.
+    let align = |free| match text.align {
+        _ if !single => 0,
+        TextAlign::Left => 0,
+        TextAlign::Right | TextAlign::RightToLeft => free,
+        TextAlign::Center => free / 2,
+    };
+    let color = rgb565(text.color);
+    draw_lines(
+        fb,
+        &lines,
+        area,
+        y,
+        line_h,
+        text.line_spacing.into(),
+        color,
+        align,
+    );
+}
+
+/// The text encoding a gray font's codes are in.
+fn text_encoding(encoding: GrayEncoding) -> Encoding {
+    match encoding {
+        GrayEncoding::Ascii => Encoding::Ascii,
+        GrayEncoding::Gb2312 => Encoding::Gb2312,
+        GrayEncoding::Gbk => Encoding::Gbk,
+        GrayEncoding::ShiftJis => Encoding::ShiftJis,
+        GrayEncoding::Unicode => Encoding::Unicode,
     }
+}
+
+/// Draws a gray text from the VPs, with one of the set's gray fonts.
+///
+/// The text is in the font's encoding, as DWIN's editor writes a gray
+/// text's first text: UTF-16 for a Unicode font. Each code takes the font's
+/// entry for it: a glyph or a space, its width scaled, or a line break. A
+/// glyph mixes the text colour into the page by its coverage.
+// ASSUME: a code the font has no entry for draws nothing and takes no
+// room; a carriage return entry draws nothing.
+// ASSUME: the font's glyph alignment byte changes nothing.
+// ASSUME: with fixed widths each character takes the font's glyph width
+// and the spacing is not added, as text displays draw.
+pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar, set: &DwinSet) {
+    let area = Rect::from_area(text.area);
+    let color = rgb565(text.color);
+    let font = set.gray_fonts.get(&text.font);
+    let encoding = font.map_or(Encoding::Unicode, |font| text_encoding(font.encoding()));
+    let bytes = read_text(vp, text.vp, text.length, encoding == Encoding::Unicode);
+    let Some(font) = font else {
+        // ASSUME: a gray text whose font is not one of the set's gray fonts
+        // draws its box solid, as erased flash.
+        if !bytes.is_empty() {
+            fill(fb, area, color);
+        }
+        return;
+    };
+
+    let scale = text.scale;
+    let cell = i32::from(scaled(font.width().into(), scale));
+    let place = |mark, width: u8| {
+        let (width, spacing) = if text.fixed_width {
+            (cell, 0)
+        } else {
+            (
+                i32::from(scaled(width.into(), scale)),
+                i32::from(text.char_spacing),
+            )
+        };
+        Item::Char(Placed {
+            mark,
+            from: 0,
+            width,
+            advance: width + spacing,
+        })
+    };
+    let items =
+        codes(&bytes, encoding)
+            .into_iter()
+            .filter_map(|code| match font.get(code.value())? {
+                GrayChar::LineFeed { .. } => Some(Item::Break),
+                GrayChar::CarriageReturn { .. } => None,
+                GrayChar::Space { width } => Some(place(None, *width)),
+                GrayChar::Glyph(glyph) => {
+                    Some(place(Some(Mark::Gray { glyph, scale }), glyph.width))
+                }
+            });
+    let lines = break_lines(items, area.w);
+
+    // Alignment applies to a single line only (§7.18.1).
+    let single = lines.len() == 1;
+    let align = |free| match text.align {
+        _ if !single => 0,
+        Align::Left => 0,
+        Align::Right => free,
+        Align::Center => free / 2,
+    };
+    let line_h = i32::from(scaled(font.height().into(), scale));
+    draw_lines(
+        fb,
+        &lines,
+        area,
+        area.y,
+        line_h,
+        text.line_spacing.into(),
+        color,
+        align,
+    );
 }
 
 #[cfg(test)]

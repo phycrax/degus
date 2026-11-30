@@ -1,16 +1,19 @@
 //! The simulator running a small panel built in code: buttons, a held
 //! button, the press effect, data input on a popup keyboard, the UART,
-//! system variables, drawing with font 0 and a text font, and sound.
+//! system variables, drawing with font 0, a text font and a gray font, and
+//! sound.
 
 use std::time::Duration;
 
 use degus_codec::{Address, Crc, MAX_FRAME, Request, Response};
 use degus_set::config::{Audio, Config};
 use degus_set::controls::{
-    Align, Area, DataInput, DataVar, Display, Encoding, IconVar, KeyCode, Keyboard, Point,
-    ProgressBar, TextVar, Touch, TouchAction, rgb565,
+    Align, Area, DataInput, DataVar, Display, Encoding, GrayTextVar, IconVar, KeyCode, Keyboard,
+    Point, ProgressBar, TextVar, Touch, TouchAction, rgb565,
 };
-use degus_set::font::{Bitmap, BitmapFont, Font0};
+use degus_set::font::{
+    Bitmap, BitmapFont, Depth, Font0, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+};
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
 use degus_set::wae::{SampleFormat, Wae};
@@ -780,4 +783,106 @@ fn beeps_in_buzzer_mode() {
     sim.write_vp(0x0080, &[0x5A00, 0x0010]).unwrap(); // touch sound off
     tap(&mut sim, 140, 20);
     assert_eq!(beep(&mut sim), None);
+}
+
+/// Gray font 7, Unicode, 4 × 4: 'A' 3 wide, a full column, a half covered
+/// one and a full one; a space 2 wide; a carriage return and a line feed.
+fn gray_font() -> GrayFont {
+    let mut font = GrayFont::new(4, 4, GrayEncoding::Unicode, Depth::Four);
+    let a = GrayGlyph::from_fn(3, 4, 4, |x, _| [255, 136, 255, 0][usize::from(x)]);
+    font.insert(u16::from(b'A'), GrayChar::Glyph(a)).unwrap();
+    font.insert(u16::from(b' '), GrayChar::Space { width: 2 })
+        .unwrap();
+    font.insert(0x0D, GrayChar::CarriageReturn { width: 4 })
+        .unwrap();
+    font.insert(0x0A, GrayChar::LineFeed { width: 4 }).unwrap();
+    font
+}
+
+/// A white gray text in font 7 on page 0's navy, from 0x3000.
+fn gray_text() -> GrayTextVar {
+    GrayTextVar {
+        vp: 0x3000,
+        area: Area::sized(60, 64, 60, 20),
+        color: rgb565(0xFFFFFF),
+        length: 32,
+        font: 7,
+        char_spacing: 1,
+        line_spacing: 2,
+        ..GrayTextVar::default()
+    }
+}
+
+/// The panel with gray font 7 and `text` as page 0's display control 4.
+fn gray_panel(text: GrayTextVar) -> DwinSet {
+    let mut set = panel();
+    set.gray_fonts.insert(7, gray_font());
+    set.controls.page_mut(0).display.push(text.into());
+    set
+}
+
+#[test]
+fn draws_gray_text_mixed_into_the_page() {
+    let mut sim = Sim::new(gray_panel(gray_text()));
+    assert_eq!(notes(&mut sim), Vec::<String>::new());
+    // "A A", a carriage return and a line feed, and "A", in UTF-16.
+    sim.write_vp(0x3000, &[0x0041, 0x0020, 0x0041, 0x000D, 0x000A, 0x0041])
+        .unwrap();
+    let fb = sim.render();
+    // 'A' takes its 3 columns and the spacing: the half covered column
+    // mixes white into navy half way.
+    assert_near(&fb, 60, 64, WHITE);
+    assert_near(&fb, 61, 64, Rgb([136, 136, 196]));
+    assert_near(&fb, 62, 67, WHITE);
+    assert_near(&fb, 63, 64, NAVY);
+    assert_near(&fb, 60, 68, NAVY);
+    // The space takes 2 columns and the spacing, so the second 'A' starts
+    // at 60 + 4 + 3.
+    assert_near(&fb, 66, 64, NAVY);
+    assert_near(&fb, 67, 64, WHITE);
+    // The line feed starts a line 4 rows and 2 apart; the carriage return
+    // draws nothing.
+    assert_near(&fb, 60, 69, NAVY);
+    assert_near(&fb, 60, 70, WHITE);
+    assert_near(&fb, 64, 70, NAVY);
+}
+
+#[test]
+fn scales_and_aligns_gray_text() {
+    let text = GrayTextVar {
+        scale: 32,
+        align: Align::Right,
+        ..gray_text()
+    };
+    let mut sim = Sim::new(gray_panel(text));
+    sim.write_vp(0x3000, &[0x0041]).unwrap();
+    let fb = sim.render();
+    // Twice the size, 6 wide and 8 high, right in the box 60 wide.
+    assert_eq!(lit_columns(&fb, 100, 20, 64, WHITE), [114, 115, 118, 119]);
+    assert_eq!(lit_columns(&fb, 100, 20, 71, WHITE), [114, 115, 118, 119]);
+    assert_near(&fb, 114, 72, NAVY);
+}
+
+#[test]
+fn gray_text_without_a_gray_font_draws_its_box_solid() {
+    // Font 5 is the set's bitmap font.
+    let mut sim = Sim::new(gray_panel(GrayTextVar {
+        font: 5,
+        ..gray_text()
+    }));
+    assert_eq!(
+        notes(&mut sim),
+        [
+            "page 0, display control 4: font 5 is not one of the set's gray fonts, so its text \
+             draws its box solid, as erased flash"
+        ]
+    );
+    // Without text, nothing.
+    assert_near(&sim.render(), 60, 64, NAVY);
+    sim.write_vp(0x3000, &[0x0041]).unwrap();
+    let fb = sim.render();
+    assert_eq!(
+        lit_columns(&fb, 50, 80, 83, WHITE),
+        (60..120).collect::<Vec<_>>()
+    );
 }

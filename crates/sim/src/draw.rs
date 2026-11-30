@@ -92,6 +92,20 @@ pub(crate) fn plot(fb: &mut RgbImage, clip: Rect, x: i32, y: i32, color: Rgb<u8>
     }
 }
 
+/// Mixes `color` into the pixel at `(x, y)` by `coverage`, 0 for none to
+/// 255 for all of it, if the pixel is inside `clip` and the framebuffer.
+pub(crate) fn blend(fb: &mut RgbImage, clip: Rect, x: i32, y: i32, color: Rgb<u8>, coverage: u8) {
+    if coverage == 0 || !clip.contains(x, y) || !Rect::of(fb).contains(x, y) {
+        return;
+    }
+    let pixel = fb.get_pixel_mut(x as u32, y as u32);
+    let a = u16::from(coverage);
+    for (channel, &c) in pixel.0.iter_mut().zip(&color.0) {
+        let mixed = (u16::from(c) * a + u16::from(*channel) * (255 - a) + 127) / 255;
+        *channel = mixed as u8;
+    }
+}
+
 /// A one-pixel outline just inside `rect`, cut to `clip`.
 pub(crate) fn stroke(fb: &mut RgbImage, rect: Rect, clip: Rect, color: Rgb<u8>) {
     if rect.w <= 0 || rect.h <= 0 {

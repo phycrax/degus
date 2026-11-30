@@ -12,18 +12,24 @@
 //! flash, all bits set, would: for a font the set doesn't have, a font of
 //! another glyph size, one-byte text in font 0, and a code past the font's
 //! last glyph. A set without font 0 draws its font 0 characters so too.
+//!
+//! Gray texts read gray fonts, whose index gives each glyph; see
+//! `text.rs`.
 
 use degus_set::DwinSet;
-use degus_set::font::Bitmap;
+use degus_set::font::{Bitmap, GrayGlyph};
 use degus_set::icl::image::{Rgb, RgbImage};
 
-use crate::draw::{Rect, fill, plot, stroke};
+use crate::draw::{Rect, blend, fill, plot, stroke};
 
 /// What a character draws as.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Mark<'a> {
     /// A glyph of the set's fonts.
     Glyph(&'a Bitmap),
+    /// A glyph of a gray font drawn at `scale` sixteenths of its size, its
+    /// coverage mixing the text colour into the page.
+    Gray { glyph: &'a GrayGlyph, scale: u8 },
     /// A block of `w` × `h`, all set: what the panel reads from erased
     /// flash, standing in for what it would read from elsewhere.
     Solid { w: u16, h: u16 },
@@ -69,12 +75,14 @@ impl<'a> Mark<'a> {
     pub fn width(&self) -> u16 {
         match *self {
             Mark::Glyph(glyph) => glyph.width(),
+            Mark::Gray { glyph, scale } => scaled(glyph.cell_width().into(), scale),
             Mark::Solid { w, .. } | Mark::Box { w, .. } => w,
         }
     }
 
     /// The columns that draw anything, as `start..end`; `None` when none
-    /// does. Blocks and boxes fill their cell.
+    /// does. Blocks and boxes fill their cell, and a gray glyph's ink is
+    /// its width, from its first column.
     pub fn ink(&self) -> Option<(u16, u16)> {
         match *self {
             Mark::Glyph(glyph) => {
@@ -82,6 +90,10 @@ impl<'a> Mark<'a> {
                 let start = (0..glyph.width()).find(|&x| column(x))?;
                 let end = (0..glyph.width()).rev().find(|&x| column(x))? + 1;
                 Some((start, end))
+            }
+            Mark::Gray { glyph, scale } => {
+                let width = scaled(glyph.width.into(), scale);
+                (!glyph.is_blank() && width > 0).then_some((0, width))
             }
             Mark::Solid { w, .. } | Mark::Box { w, .. } => (w > 0).then_some((0, w)),
         }
@@ -98,6 +110,24 @@ impl<'a> Mark<'a> {
                             let px = x + i32::from(gx - from);
                             plot(fb, clip, px, y + i32::from(gy), color);
                         }
+                    }
+                }
+            }
+            // ASSUME: a scaled gray glyph takes the nearest of its pixels.
+            Mark::Gray { glyph, scale } => {
+                if scale == 0 {
+                    return;
+                }
+                let (w, h) = (
+                    scaled(glyph.cell_width().into(), scale),
+                    scaled(glyph.cell_height().into(), scale),
+                );
+                let source = |at: u16| (u32::from(at) * 16 / u32::from(scale)) as u8;
+                for gy in 0..h {
+                    for gx in from..w {
+                        let coverage = glyph.get(source(gx), source(gy));
+                        let px = x + i32::from(gx - from);
+                        blend(fb, clip, px, y + i32::from(gy), color, coverage);
                     }
                 }
             }
@@ -118,6 +148,12 @@ impl<'a> Mark<'a> {
             }
         }
     }
+}
+
+/// `pixels` of a gray font drawn at `scale` sixteenths of its size.
+// ASSUME: scaled sizes round down.
+pub(crate) fn scaled(pixels: u16, scale: u8) -> u16 {
+    (u32::from(pixels) * u32::from(scale) / 16) as u16
 }
 
 #[cfg(test)]

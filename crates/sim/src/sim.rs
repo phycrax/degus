@@ -421,6 +421,13 @@ impl Sim {
                         text.font_height.into(),
                     );
                 }
+                Display::GrayText(text) if !self.set.gray_fonts.contains_key(&text.font) => {
+                    notes.push(format!(
+                        "{at}: font {} is not one of the set's gray fonts, so its text draws \
+                         its box solid, as erased flash",
+                        text.font
+                    ));
+                }
                 Display::Unknown(record) => notes.push(format!(
                     "{at}: type {:#04X} is not simulated, so it draws nothing",
                     record[1]

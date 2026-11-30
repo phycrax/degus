@@ -13,7 +13,7 @@ use crate::font::Mark;
 use crate::input::InputSession;
 use crate::number::{field_chars, format_number, read_number};
 use crate::sim::{Sim, bar_fraction};
-use crate::text::draw_text;
+use crate::text::{draw_gray_text, draw_text};
 
 /// Width of the data input cursor.
 const CURSOR_W: i32 = 2;
@@ -59,6 +59,7 @@ impl Sim {
                     Display::Icon(icon) => self.draw_icon(fb, icon),
                     Display::Data(data) => self.draw_data(fb, data),
                     Display::Text(text) => draw_text(fb, &self.vp, text, &self.set),
+                    Display::GrayText(text) => draw_gray_text(fb, &self.vp, text, &self.set),
                     Display::Progress(bar) => self.draw_progress(fb, bar),
                     _ => {}
                 }

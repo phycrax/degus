@@ -11,8 +11,11 @@
 //! anything else, such as one-byte text in font 0, a font the set lacks or
 //! one of another glyph size, it draws whatever its flash holds there; the
 //! simulator draws solid blocks, as erased flash would. Two-byte characters
-//! draw as outlined boxes. That, and controls the simulator does not run,
-//! are reported once, when their page is shown.
+//! of text displays draw as outlined boxes. Gray texts draw with the set's
+//! gray fonts, their glyphs' coverage mixing the text colour into the page;
+//! one whose font is not a gray font of the set draws its box solid. That,
+//! and controls the simulator does not run, are reported once, when their
+//! page is shown.
 //!
 //! The simulator does no I/O and keeps no clock: whoever runs it feeds it
 //! the host's bytes, touches and time, and takes the bytes, events and

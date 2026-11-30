@@ -98,8 +98,8 @@ check VPs and pixels. It draws icons from the set's ICLs, and characters
 from the set's fonts as a panel reads them: as glyphs of the control's
 size, except font 0 for numbers, which is read by width. Where a panel would
 draw garbage, such as text in font 0 or a font of another glyph size, it
-draws solid blocks, as erased flash would. It does not draw DGUSII text
-yet.
+draws solid blocks, as erased flash would. DGUSII text draws with the
+set's gray fonts, their coverage mixing the text colour into the page.
 Where DWIN's guide leaves the display's behaviour open,
 `crates/sim/ASSUMPTIONS.md` lists what the simulator picks.
 

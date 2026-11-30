@@ -71,6 +71,26 @@ Display controls:
   whole cell. (`text.rs`)
 - Right-to-left text draws like right-aligned text. (`text.rs`)
 
+Gray texts (DGUSII text, `5A 16`):
+
+- The text is in the gray font's encoding, as DWIN's editor encodes a gray
+  text's first text in file 22: UTF-16 for a Unicode font, one or two
+  bytes for the two-byte encodings. It ends as text displays do.
+  (`text.rs`)
+- Each code takes the font's entry: a glyph or a space takes its width
+  plus the character spacing, a line feed entry starts a line, a carriage
+  return entry draws nothing. A code without an entry draws nothing and
+  takes no room. (`text.rs`)
+- With fixed character widths, each character takes the font's glyph
+  width and no spacing, as text displays draw. (`text.rs`)
+- A glyph mixes the text colour into the page by its coverage. (`font.rs`)
+- The scale draws glyphs, their widths and the line at `scale` / 16 of the
+  font's size, rounded down, each pixel the nearest of the glyph's.
+  (`font.rs`)
+- The font's glyph alignment byte changes nothing. (`text.rs`)
+- A gray text whose font is not one of the set's gray fonts draws its box
+  solid, as erased flash, once it has text. (`text.rs`)
+
 Sound:
 
 - In music mode, a new clip cuts off the one playing: one channel.
