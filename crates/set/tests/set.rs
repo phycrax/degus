@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use degus_set::config::{Config, Lcd};
 use degus_set::controls::{
-    Area, DataInput, DataType, DataVar, Encoding, GrayTextVar, IconVar, KeyCode, KeyTarget,
-    Keyboard, Point, ProgressBar, TextVar, Touch, TouchAction, key,
+    Align, Area, DataInput, DataType, DataVar, Encoding, GrayTextVar, IconVar, KeyCode, KeyTarget,
+    Keyboard, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction, key,
 };
 use degus_set::font::{
     BITMAP_FONT0_LEN, Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont,
@@ -618,20 +618,20 @@ fn checks_how_controls_read_font_0() {
     assert_eq!(
         check(&set),
         [
-            "error: page 0, display control 1: font_size 3 is not a width of font 0, which \
-             has 4 to 64",
-            "error: page 0, display control 2: 8-bit text reads its font as glyphs of one \
-             size, but font 0 holds every size, so its characters would come out garbled: \
-             give it a font of 16x16",
-            "error: page 0, display control 3: Unicode text reads its font as glyphs of one \
-             size, but font 0 holds every size, so its characters would come out garbled: \
-             give it a font of 16x16",
-            "error: page 0, display control 4: font_width 130 draws ASCII from font 0 at half \
-             of it, 65, which is not a width of font 0, which has 4 to 64",
+            "error: page 0, display control 1: the bitmap font 0 has widths 4 to 64, not \
+             font_size 3",
+            "error: page 0, display control 2: 8-bit text reads font 0 as glyphs of one size, \
+             but font 0 holds many sizes, so its characters would come out garbled: give it a \
+             font of 16x16, or make its ascii_font a gray font 0",
+            "error: page 0, display control 3: Unicode text reads font 0 as glyphs of one size, \
+             but font 0 holds many sizes, so its characters would come out garbled: give it a \
+             font of 16x16",
+            "error: page 0, display control 4: the bitmap font 0 has widths 4 to 64, not half \
+             its font_width, 65",
             "warning: page 0, display control 6: font is 0, but font 0 holds only ASCII: it \
              has no GBK characters",
-            "error: page 1, touch control 0: font_size 70 is not a width of font 0, which has \
-             4 to 64",
+            "error: page 1, touch control 0: the bitmap font 0 has widths 4 to 64, not \
+             font_size 70",
         ]
     );
 }
@@ -704,8 +704,8 @@ fn checks_controls_against_their_bitmap_fonts() {
     let diagnostics = check(&set);
     assert!(
         diagnostics.contains(
-            &"error: font 0: file 0 is font 0's, which data variables read by width: give \
-              the font another number"
+            &"error: font 0: file 0 is font 0's, which numbers and text read by size or \
+              width: give the font another number"
                 .to_owned()
         ),
         "{diagnostics:#?}"
@@ -995,6 +995,97 @@ fn reads_and_writes_gray_fonts_0_at_any_number() {
 }
 
 #[test]
+fn checks_controls_against_gray_fonts_0() {
+    let mut set = panel();
+    // Font 0: sizes 8, without '7', and 16. Font 23: size 16 in cells
+    // wider than 16, as Font0_16.exe makes them.
+    let mut font0 = gray_font0();
+    let mut eight = font0.remove(8).unwrap();
+    eight.remove(u16::from(b'7'));
+    font0.insert(8, eight).unwrap();
+    set.fonts.insert(0, font0.into());
+    let mut wide = GrayFont0::new();
+    let mut cells = GrayFont::new(22, 32, GrayEncoding::Ascii, Depth::Four);
+    for digit in b'0'..=b'9' {
+        let glyph = GrayGlyph::from_fn(22, 22, 32, |x, y| if x == y { 255 } else { 0 });
+        cells.insert(digit.into(), GrayChar::Glyph(glyph)).unwrap();
+    }
+    wide.insert(16, cells).unwrap();
+    set.fonts.insert(23, wide.into());
+
+    let number = |font, font_size, align| DataVar {
+        position: Point::new(10, 10),
+        data_type: DataType::U16,
+        font,
+        font_size,
+        align,
+        ..DataVar::default()
+    };
+    let text = |encoding, ascii_font, font, (font_width, font_height), box_h| TextVar {
+        area: Area::sized(10, 300, 200, box_h),
+        encoding,
+        ascii_font,
+        font,
+        font_width,
+        font_height,
+        ..TextVar::default()
+    };
+    let home = set.controls.page_mut(0);
+    // 1-3: numbers read it by font size, at any file number.
+    home.display.push(number(0, 16, Align::Right).into());
+    home.display.push(number(0, 8, Align::Left).into());
+    home.display.push(number(0, 12, Align::Left).into());
+    // 4-7: one-byte text reads its ascii_font by half its font height,
+    // whatever its font, and draws no line taller than its box.
+    home.display
+        .push(text(Encoding::Ascii, 0, 5, (16, 32), 40).into());
+    home.display
+        .push(text(Encoding::Ascii, 0, 5, (12, 24), 40).into());
+    home.display
+        .push(text(Encoding::Ascii, 0, 5, (8, 16), 10).into());
+    home.display.push(
+        TextVar {
+            align: TextAlign::Center,
+            ..text(Encoding::Ascii, 0, 5, (20, 32), 40)
+        }
+        .into(),
+    );
+    // 8-9: Unicode text reads its font as glyphs of one size; two-byte
+    // text its ASCII by half its font width.
+    home.display
+        .push(text(Encoding::Unicode, 0, 23, (16, 16), 40).into());
+    home.display
+        .push(text(Encoding::Gbk, 0, 5, (24, 24), 40).into());
+    // 10-11: cells wider than the size, and a gray text.
+    home.display.push(number(23, 16, Align::Right).into());
+    home.display.push(gray_text(0).into());
+
+    assert_eq!(
+        check(&set),
+        [
+            "warning: page 0, display control 2: font 0 draws nothing for '7' at size 8",
+            "error: page 0, display control 3: font 0 is a gray font 0 of sizes 8, 16, not \
+             font_size 12, so a panel draws garbage",
+            "error: page 0, display control 5: font 0 is a gray font 0 of sizes 8, 16, not half \
+             its font_height, 12, so a panel draws garbage",
+            "error: page 0, display control 6: its characters are 16 high, taller than its \
+             10-high box, so panels draw none of it",
+            "warning: page 0, display control 7: panels align it by its font size, 20x32, but \
+             font 0's size 16 cells are 16x32, so it lands off",
+            "error: page 0, display control 8: font 23 is the gray font 0 23_gray0.bin, which \
+             panels read by size only as the font of numbers or as a text's ascii_font, but it \
+             is read as 16x16 glyphs here, so its characters would come out garbled",
+            "error: page 0, display control 9: font 0 is a gray font 0 of sizes 8, 16, not half \
+             its font_width, 12, so a panel draws garbage",
+            "warning: page 0, display control 10: font 23's size 16 cells are 22 wide, but \
+             panels align a number by its font_size, 16 a character, so it lands off",
+            "error: page 0, display control 11: font 0 is 0_gray0.bin, not a gray font, so the \
+             text draws nothing",
+        ]
+    );
+}
+
+#[test]
 fn checks_the_fonts_of_gray_texts() {
     let mut set = panel();
     set.fonts.insert(24, gray_font().into());
@@ -1089,8 +1180,8 @@ fn gray_fonts_take_their_flash() {
 
     let mut at_zero = panel();
     at_zero.fonts.insert(0, gray_font().into());
-    let line = "error: font 0: file 0 is font 0's, which data variables read by width: give the \
-                font another number";
+    let line = "error: font 0: file 0 is font 0's, which numbers and text read by size or width: \
+                give the font another number";
     assert!(
         check(&at_zero).contains(&line.to_owned()),
         "{:#?}",

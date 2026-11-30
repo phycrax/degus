@@ -38,6 +38,7 @@
 mod check;
 mod error;
 mod file;
+mod reads;
 mod set;
 
 pub use degus_config as config;
@@ -49,4 +50,5 @@ pub use degus_wae as wae;
 pub use check::{Diagnostic, Location, Severity};
 pub use error::{Error, Result};
 pub use file::{CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, TOUCH_FILE};
+pub use reads::FontRead;
 pub use set::{Device, DwinSet, FOLDER, Font, SLOT_SIZE, Size, Written};
