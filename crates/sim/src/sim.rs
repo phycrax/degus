@@ -9,7 +9,7 @@ use degus_set::config::Config;
 use degus_set::controls::{
     BarDataType, Display, Encoding, Keyboard, PageControls, ProgressBar, TouchAction,
 };
-use degus_set::{DwinSet, File, Size};
+use degus_set::{DwinSet, File, Font, FontRead, Size};
 
 use crate::audio::{Samples, Sound};
 use crate::icons::Icons;
@@ -349,24 +349,14 @@ impl Sim {
             return;
         };
         let mut notes = Vec::new();
-        // Each font controls read as glyphs of one size, and that size.
-        let mut fonts: Vec<(String, u8, u16, u16)> = Vec::new();
-        let mut uses_font0 = false;
-        // Font 0 of numbers is read by width, any other font as glyphs of
-        // `width` × `height`.
-        let mut read = |at: &str, font: u8, width: u8, height: u16| {
-            if font == 0 {
-                uses_font0 = true;
-            } else {
-                fonts.push((at.to_owned(), font, width.into(), height));
-            }
-        };
+        // What each control reads its characters from.
+        let mut reads: Vec<(String, FontRead)> = Vec::new();
         for (i, touch) in controls.touch.iter().enumerate() {
             let at = format!("page {page}, touch control {i}");
             match &touch.action {
                 TouchAction::DataInput(input) => {
-                    let width = input.font_size;
-                    read(&at, input.font, width, 2 * u16::from(width));
+                    let read = self.set.number_font(input.font, input.font_size);
+                    reads.push((at.clone(), read));
                     if let Keyboard::Page { page: keys, .. } = input.keyboard
                         && !self.has_background(keys)
                     {
@@ -389,37 +379,18 @@ impl Sim {
             let at = format!("page {page}, display control {i}");
             match display {
                 Display::Data(data) => {
-                    let width = data.font_size;
-                    read(&at, data.font, width, 2 * u16::from(width));
-                }
-                Display::Text(text)
-                    if matches!(text.encoding, Encoding::Ascii | Encoding::Unicode) =>
-                {
-                    let (width, height) = (text.font_width, text.font_height);
-                    if text.font == 0 {
-                        notes.push(format!(
-                            "{at}: its text reads font 0 as glyphs of one size, \
-                             {width}x{height}, not by width as data variables do, so a panel \
-                             draws it garbled; it draws as solid blocks"
-                        ));
-                    } else {
-                        read(&at, text.font, width, height.into());
-                    }
+                    reads.push((at, self.set.number_font(data.font, data.font_size)));
                 }
                 Display::Text(text) => {
-                    if text.font != 0 {
+                    let two_byte = !matches!(text.encoding, Encoding::Ascii | Encoding::Unicode);
+                    if two_byte && text.font != 0 {
                         notes.push(format!(
                             "{at}: font {}'s two-byte characters are not simulated, so they \
                              draw as boxes",
                             text.font
                         ));
                     }
-                    read(
-                        &at,
-                        text.ascii_font,
-                        text.font_width / 2,
-                        text.font_height.into(),
-                    );
+                    reads.push((at, self.set.text_font(text)));
                 }
                 Display::GrayText(text) if self.set.gray_font(text.font).is_none() => {
                     notes.push(format!(
@@ -435,40 +406,81 @@ impl Sim {
                 _ => {}
             }
         }
-        for (at, font, width, height) in fonts {
-            match self.set.bitmap_font(font.into()) {
-                None => notes.push(format!(
-                    "{at}: the set has no font {font}, so its characters draw as solid blocks, \
-                     as erased flash"
-                )),
-                Some(found) if (found.width(), found.height()) != (width, height) => {
-                    notes.push(format!(
-                        "{at}: font {font}'s glyphs are {}x{}, but it is read as \
-                         {width}x{height} glyphs here, so a panel draws them garbled; they \
-                         draw as solid blocks",
-                        found.width(),
-                        found.height()
-                    ));
-                }
-                Some(_) => {}
+        let mut uses_font0 = false;
+        for (at, read) in reads {
+            if let Some(note) = self.read_note(&at, read) {
+                notes.push(note);
+            }
+            // The display's own font 0, which the set doesn't hold.
+            if matches!(read, FontRead::GrayFont0 { file: 0, .. })
+                && !self.set.fonts.contains_key(&0)
+            {
+                uses_font0 = true;
             }
         }
         notes.dedup();
         for note in notes {
             self.note(note);
         }
-        if uses_font0 && self.set.gray_font0(0).is_some() {
-            self.note_once(
-                Once::Font0,
-                "font 0 is the set's gray font 0, which the simulator does not draw yet, so \
-                 font 0 characters draw as solid blocks",
-            );
-        } else if uses_font0 && self.set.bitmap_font0().is_none() {
+        if uses_font0 {
             self.note_once(
                 Once::Font0,
                 "the set has no font 0, so font 0 characters draw as solid blocks, as erased \
                  flash; the display would draw them with the font 0 it holds",
             );
+        }
+    }
+
+    /// What a control at `at` that reads its characters by `read` draws
+    /// otherwise than a panel would, if anything.
+    fn read_note(&self, at: &str, read: FontRead) -> Option<String> {
+        let set = &self.set;
+        match read {
+            FontRead::GrayFont0 { file, size } => {
+                let font = set.gray_font0(file)?;
+                font.size(size).is_none().then(|| {
+                    format!(
+                        "{at}: font {file} has no size {size}, so a panel draws garbage; its \
+                         characters draw as solid blocks"
+                    )
+                })
+            }
+            FontRead::BitmapFont0 { .. } => match set.fonts.get(&0) {
+                Some(Font::Bitmap0(_)) | None => None,
+                Some(other) => Some(format!(
+                    "{at}: font 0 is {}, which a panel reads here as a bitmap font 0, garbled; \
+                     its characters draw as solid blocks",
+                    other.file_name(0)
+                )),
+            },
+            FontRead::Bitmap {
+                file,
+                width,
+                height,
+            } => match set.fonts.get(&file) {
+                Some(Font::Bitmap(found)) if (found.width(), found.height()) == (width, height) => {
+                    None
+                }
+                Some(Font::Bitmap(found)) => Some(format!(
+                    "{at}: font {file}'s glyphs are {}x{}, but it is read as {width}x{height} \
+                     glyphs here, so a panel draws them garbled; they draw as solid blocks",
+                    found.width(),
+                    found.height()
+                )),
+                Some(other) => Some(format!(
+                    "{at}: font {file} is {}, which a panel reads here as {width}x{height} \
+                     glyphs, garbled; they draw as solid blocks",
+                    other.file_name(file)
+                )),
+                None if file == 0 => Some(format!(
+                    "{at}: it reads the display's own font 0 as {width}x{height} glyphs, which \
+                     a panel draws garbled; they draw as solid blocks"
+                )),
+                None => Some(format!(
+                    "{at}: the set has no font {file}, so its characters draw as solid blocks, \
+                     as erased flash"
+                )),
+            },
         }
     }
 

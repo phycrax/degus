@@ -1,15 +1,15 @@
 //! Text displays and gray texts: the text in VPs, laid out in the text box
 //! as DWIN's guide describes (§7.13, §7.18).
 
-use degus_set::DwinSet;
 use degus_set::controls::{
     Align, Encoding, GrayTextVar, Spacing, TextAlign, TextVar, VerticalAlign,
 };
 use degus_set::font::{GrayChar, GrayEncoding};
 use degus_set::icl::image::{Rgb, RgbImage};
+use degus_set::{DwinSet, FontRead};
 
 use crate::draw::{Rect, fill, rgb565};
-use crate::font::{Mark, scaled};
+use crate::font::{Mark, cell, scaled};
 use crate::vp::VpSpace;
 
 /// A character code as the text stores it.
@@ -92,22 +92,18 @@ fn codes(bytes: &[u8], encoding: Encoding) -> Vec<Code> {
     codes
 }
 
-/// What `code` draws as. In the one-byte encoding and Unicode, every code
-/// takes `font` read as glyphs of `font_width` × `font_height`, font 0
-/// included, which a panel confirmed for the one-byte encoding. In the
-/// two-byte encodings, one-byte codes take `ascii_font` as data variables
-/// take their font, at half the width (§7.13.1), which a panel confirmed
-/// with font 0; two-byte codes are not simulated.
-// ASSUME: Unicode text reads its font as one-byte text does, glyph by
-// UTF-16 unit from 0.
-fn mark<'a>(code: Code, text: &TextVar, set: &'a DwinSet) -> Mark<'a> {
-    let (w, h) = (text.font_width, u16::from(text.font_height));
+/// What `code` draws as: read by `read`, the font of the text's one-byte
+/// codes and UTF-16 units, as [`DwinSet::text_font`] gives it. The two-byte
+/// codes of the two-byte encodings are not simulated.
+fn mark<'a>(code: Code, text: &TextVar, read: FontRead, set: &'a DwinSet) -> Mark<'a> {
     match (text.encoding, code) {
-        (Encoding::Ascii | Encoding::Unicode, _) => {
-            Mark::sized(set, text.font, code.value().into(), w.into(), h)
+        (Encoding::Ascii | Encoding::Unicode, _) | (_, Code::One(_)) => {
+            Mark::read(set, read, code.value().into())
         }
-        (_, Code::One(b)) => Mark::number(set, text.ascii_font, b.into(), w / 2, h),
-        (_, Code::Two(_)) => Mark::Box { w: w.into(), h },
+        (_, Code::Two(_)) => Mark::Box {
+            w: text.font_width.into(),
+            h: text.font_height.into(),
+        },
     }
 }
 
@@ -121,6 +117,8 @@ struct Placed<'a> {
     width: i32,
     /// Pixels to the next character.
     advance: i32,
+    /// Pixels the panel takes it for when it aligns the line.
+    layout: i32,
 }
 
 /// What a code of the text is to the layout.
@@ -155,11 +153,14 @@ fn break_lines<'a>(items: impl IntoIterator<Item = Item<'a>>, w: i32) -> Vec<Vec
     lines
 }
 
-/// The pixels a line takes: its characters' advances, but the last one's
-/// width.
+/// The pixels the panel takes a line for when it aligns it: its
+/// characters' layout widths and spacing, but not the last one's spacing.
 fn line_width(line: &[Placed]) -> i32 {
     match line.split_last() {
-        Some((last, rest)) => rest.iter().map(|p| p.advance).sum::<i32>() + last.width,
+        Some((last, rest)) => {
+            let spaced = |p: &Placed| p.layout + p.advance - p.width;
+            rest.iter().map(spaced).sum::<i32>() + last.layout
+        }
         None => 0,
     }
 }
@@ -194,16 +195,29 @@ fn draw_lines(
 }
 
 /// Draws a text display from the VPs.
+///
+/// Panels lay text out by `font_width` × `font_height`, and draw it with
+/// the font's cells: a character counts `font_width` when the line is
+/// centred or right-aligned, and the text is centred vertically by
+/// `font_height`, while lines advance by the cells' height.
+// ASSUME: the ASCII of two-byte text counts half the font width when the
+// line is aligned, and its lines advance by `font_height`.
+// ASSUME: `char_spacing` counts when the line is aligned.
 pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &DwinSet) {
     let area = Rect::from_area(text.area);
-    let line_h = i32::from(text.font_height);
+    let read = set.text_font(text);
+    let (font_width, font_height) = (i32::from(text.font_width), i32::from(text.font_height));
+    let line_h = match text.encoding {
+        Encoding::Ascii | Encoding::Unicode => i32::from(cell(set, read).1),
+        _ => font_height,
+    };
     let items = codes(&text_bytes(vp, text), text.encoding)
         .into_iter()
         .filter_map(|code| match code.value() {
             0x0D => None,
             0x0A => Some(Item::Break),
             _ => {
-                let mark = mark(code, text, set);
+                let mark = mark(code, text, read, set);
                 let cell = i32::from(mark.width());
                 // Proportional, a character takes its inked columns, or its
                 // whole cell when it draws nothing.
@@ -211,11 +225,16 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
                     (Spacing::Proportional, Some((start, end))) => (start, i32::from(end - start)),
                     _ => (0, cell),
                 };
+                let layout = match (text.encoding, code) {
+                    (Encoding::Ascii | Encoding::Unicode, _) | (_, Code::Two(_)) => font_width,
+                    (_, Code::One(_)) => font_width / 2,
+                };
                 Some(Item::Char(Placed {
                     mark: Some(mark),
                     from,
                     width,
                     advance: width + i32::from(text.char_spacing),
+                    layout,
                 }))
             }
         });
@@ -225,7 +244,7 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
     let single = lines.len() == 1;
     let mut y = area.y;
     if single && text.vertical_align == VerticalAlign::Center {
-        y += (area.h - line_h).max(0) / 2;
+        y += (area.h - font_height).max(0) / 2;
     }
     // ASSUME: right to left draws like right alignment.
     let align = |free| match text.align {
@@ -289,11 +308,13 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
             Spacing::Cells => cell,
             Spacing::Proportional => i32::from(scaled(width.into(), scale)),
         };
+        // Gray texts align by the glyphs' own widths.
         Item::Char(Placed {
             mark,
             from: 0,
             width,
             advance: width + i32::from(text.char_spacing),
+            layout: width,
         })
     };
     let items =

@@ -12,7 +12,7 @@ use degus_set::controls::{
     Point, ProgressBar, Spacing, TextVar, Touch, TouchAction, rgb565,
 };
 use degus_set::font::{
-    Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+    Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont, GrayFont0, GrayGlyph,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
@@ -557,10 +557,69 @@ fn draws_solid_blocks_for_fonts_it_does_not_have() {
     );
 }
 
+/// A gray font 0 of size 8 in cells `w` × 16: like [`font0`]'s, every
+/// printable character a line down its first column.
+fn gray_font0(w: u8) -> GrayFont0 {
+    let mut sized = GrayFont::new(w, 16, GrayEncoding::Ascii, Depth::Four);
+    for code in b'!'..=b'~' {
+        let glyph = GrayGlyph::from_fn(w, w, 16, |x, _| if x == 0 { 255 } else { 0 });
+        sized.insert(code.into(), GrayChar::Glyph(glyph)).unwrap();
+    }
+    let space = GrayChar::Space { width: w };
+    sized.insert(u16::from(b' '), space).unwrap();
+    let mut font = GrayFont0::new();
+    font.insert(8, sized).unwrap();
+    font
+}
+
+#[test]
+fn draws_gray_fonts_0_by_size_in_their_cells() {
+    // Numbers read the gray font 0 at file 0 by size, and so does one-byte
+    // text, through its ascii_font, whatever its font.
+    let mut set = panel();
+    set.fonts.insert(0, gray_font0(8).into());
+    let mut sim = Sim::new(set.clone());
+    assert_eq!(notes(&mut sim), Vec::<String>::new());
+    sim.write_vp(0x1001, &[235]).unwrap(); // 23.5
+    sim.write_vp(0x2000, &[0x4142, 0x4344]).unwrap(); // ABCD
+    let fb = sim.render();
+    assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), [10, 18, 26, 34]);
+    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76, 84]);
+
+    // Cells wider than the size: panels still lay the number out by its
+    // size, in a field of 5 characters, 40 px. Right-aligned, it ends where
+    // the field does; centred, it starts by its 4 characters.
+    set.fonts.insert(0, gray_font0(12).into());
+    for (align, columns) in [
+        (Align::Right, [2, 14, 26, 38]),
+        (Align::Center, [14, 26, 38, 50]),
+    ] {
+        if let Display::Data(data) = &mut set.controls.page_mut(0).display[1] {
+            data.align = align;
+        }
+        sim.reload(set.clone());
+        let fb = sim.render();
+        assert_eq!(lit_columns(&fb, 0, 58, 45, WHITE), columns, "{align:?}");
+    }
+
+    // A size the font lacks draws garbage.
+    if let Display::Data(data) = &mut set.controls.page_mut(0).display[1] {
+        data.font_size = 4;
+    }
+    let mut sim = Sim::new(set);
+    assert_eq!(
+        notes(&mut sim),
+        [
+            "page 0, display control 1: font 0 has no size 4, so a panel draws garbage; its \
+             characters draw as solid blocks"
+        ]
+    );
+}
+
 #[test]
 fn text_in_font_0_draws_solid_blocks() {
-    // One-byte text reads font 0 as glyphs of one size, which a panel
-    // draws garbled.
+    // One-byte text whose ascii_font is no gray font 0 reads its font as
+    // glyphs of one size, which a panel draws garbled from font 0.
     let mut set = panel();
     if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
         text.font = 0;
@@ -569,8 +628,8 @@ fn text_in_font_0_draws_solid_blocks() {
     assert_eq!(
         notes(&mut sim),
         [
-            "page 0, display control 2: its text reads font 0 as glyphs of one size, 8x16, not \
-          by width as data variables do, so a panel draws it garbled; it draws as solid blocks"
+            "page 0, display control 2: font 0 is 0_DWIN_ASC.HZK, which a panel reads here as \
+             8x16 glyphs, garbled; they draw as solid blocks"
         ]
     );
     sim.write_vp(0x2000, &[0x3F00]).unwrap(); // ?

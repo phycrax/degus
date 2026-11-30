@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
+use degus_set::FontRead;
 use degus_set::controls::{
-    Align, BarDirection, CursorColor, DataVar, Display, IconVar, LayerMode, ProgressBar,
+    Align, BarDirection, CursorColor, DataVar, Display, IconVar, LayerMode, ProgressBar, Spacing,
 };
 use degus_set::icl::image::{Rgb, RgbImage};
 
 use crate::draw::{Blend, Rect, blit, fill, rgb565, stroke};
-use crate::font::Mark;
+use crate::font::{Mark, cell};
 use crate::input::InputSession;
 use crate::number::{field_chars, format_number, read_number};
 use crate::sim::{Sim, bar_fraction};
@@ -134,53 +135,45 @@ impl Sim {
             data.leading_zeros,
         );
         let text = number + &data.unit;
-        // Cells `font_size` wide, twice as high.
-        let w = i32::from(data.font_size);
-        let field = field_chars(data.integer_digits, data.decimal_digits, &data.unit) as i32 * w;
-        let width = text.chars().count() as i32 * w;
-        // ASSUME: the number and its unit align in the field of the digits,
-        // the point and the unit, from the position on, as DWIN's editor
-        // previews it.
+        let read = self.set.number_font(data.font, data.font_size);
+        let line = self.number_line(read, data.spacing, &text);
+        // Panels lay a number out in a field of its digits, point and unit,
+        // `font_size` a character, from the position on, and draw it with
+        // the font's cells: right-aligned, it ends where the field ends;
+        // centred, it starts by its count of characters.
+        let size = i32::from(data.font_size);
+        let field = field_chars(data.integer_digits, data.decimal_digits, &data.unit) as i32 * size;
+        let chars = text.chars().count() as i32;
         let x = i32::from(data.position.x)
             + match data.align {
                 Align::Left => 0,
-                Align::Right => field - width,
-                Align::Center => (field - width) / 2,
+                Align::Right => field - line_width(&line),
+                Align::Center => (field - chars * size) / 2,
             };
-        self.draw_str(
-            fb,
-            x,
-            data.position.y.into(),
-            data.font,
-            data.font_size,
-            &text,
-            data.color,
-        );
+        draw_line(fb, &line, x, data.position.y.into(), data.color);
     }
 
-    /// Draws `text` from font `font` as the font of numbers, in cells
-    /// `width` wide and twice as high, one after the other: font 0 by
-    /// width, any other font as glyphs of the cell's size. Data variables
-    /// read their font this way, which a panel confirmed.
+    /// The marks of `text` as the font of numbers, read by `read`, each
+    /// with its first column drawn and its advance: its whole cell, or its
+    /// ink when proportional.
     // ASSUME: data inputs read their font as data variables do.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_str(
+    fn number_line(
         &self,
-        fb: &mut RgbImage,
-        x: i32,
-        y: i32,
-        font: u8,
-        width: u8,
+        read: FontRead,
+        spacing: Spacing,
         text: &str,
-        color: u16,
-    ) {
-        let h = 2 * u16::from(width);
-        let clip = Rect::of(fb);
-        for (i, c) in text.chars().enumerate() {
-            let mark = Mark::number(&self.set, font, c.into(), width, h);
-            let at = x + i as i32 * i32::from(width);
-            mark.draw(fb, at, y, 0, clip, rgb565(color));
-        }
+    ) -> Vec<(Mark<'_>, u16, i32)> {
+        text.chars()
+            .map(|c| {
+                let mark = Mark::read(&self.set, read, c.into());
+                match (spacing, mark.ink()) {
+                    (Spacing::Proportional, Some((start, end))) => {
+                        (mark, start, i32::from(end - start))
+                    }
+                    _ => (mark, 0, i32::from(mark.width())),
+                }
+            })
+            .collect()
     }
 
     fn draw_progress(&self, fb: &mut RgbImage, bar: &ProgressBar) {
@@ -238,23 +231,34 @@ impl Sim {
         // The guide: the number is right-aligned, the position being the top
         // right of the cursor (§6.2).
         let (x, y) = (i32::from(control.position.x), i32::from(control.position.y));
-        let shown = session.shown();
-        let w = i32::from(control.font_size);
-        let width = shown.chars().count() as i32 * w;
-        let left = x - CURSOR_W - width;
-        self.draw_str(
+        let read = self.set.number_font(control.font, control.font_size);
+        let line = self.number_line(read, Spacing::Cells, &session.shown());
+        draw_line(
             fb,
-            left,
+            &line,
+            x - CURSOR_W - line_width(&line),
             y,
-            control.font,
-            control.font_size,
-            &shown,
             control.color,
         );
         let cursor = match control.cursor_color {
             CursorColor::Black => Rgb([0, 0, 0]),
             CursorColor::White => Rgb([255, 255, 255]),
         };
-        fill(fb, Rect::new(x - CURSOR_W, y, CURSOR_W, 2 * w), cursor);
+        let (_, h) = cell(&self.set, read);
+        fill(fb, Rect::new(x - CURSOR_W, y, CURSOR_W, h.into()), cursor);
+    }
+}
+
+/// The pixels a line of marks takes.
+fn line_width(line: &[(Mark, u16, i32)]) -> i32 {
+    line.iter().map(|&(_, _, advance)| advance).sum()
+}
+
+/// Draws a line of marks from `(x, y)` on.
+fn draw_line(fb: &mut RgbImage, line: &[(Mark, u16, i32)], mut x: i32, y: i32, color: u16) {
+    let clip = Rect::of(fb);
+    for &(mark, from, advance) in line {
+        mark.draw(fb, x, y, from, clip, rgb565(color));
+        x += advance;
     }
 }

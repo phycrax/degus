@@ -50,20 +50,20 @@ Display controls:
 - In overlay mode 2, the icon is mixed onto the page as
   `icon × icon_brightness / 256 + page × background_brightness / 256`.
   Overlay mode 1 draws like overlay mode 0. (`render.rs`)
-- A data variable aligns its number and unit in a field of
-  `integer_digits` + `decimal_digits` (+ 1 for the point) + the unit's
-  length characters from `position` on, as DWIN's editor previews it.
-  (`render.rs`)
 - A data variable shows only the lowest `integer_digits` digits of the
   integer part. A float that is not finite shows `-`. (`number.rs`)
-- Font 0's glyphs, read by width, draw at their own size, *w* × 2*w*,
-  whatever height the control gives. (`font.rs`)
+- A bitmap font 0's glyphs, read by width, draw at their own size, *w* ×
+  2*w*, whatever height the control gives. (`font.rs`)
+- In a gray font 0, a space and a code without an entry draw nothing in a
+  whole cell. (`font.rs`)
 - In the two-byte encodings, ASCII from a font other than 0 is read as
-  glyphs of half the width, as data variables read such a font.
-  (`font.rs`, `text.rs`)
+  glyphs of half the width, as data variables read such a font, and from a
+  gray font 0 at half the font width. A panel drew it so only with square
+  fonts, where half the height is the same. (`degus-set`, `text.rs`)
+- In the two-byte encodings, ASCII counts half the font width when a line
+  is aligned, and lines advance by `font_height`. (`text.rs`)
+- `char_spacing` counts when a line is aligned. (`text.rs`)
 - Data inputs read their font as data variables do. (`render.rs`)
-- Unicode text reads its font as one-byte text does, glyph by UTF-16 unit
-  from 0. (`text.rs`)
 - Text ends at `00 00` wherever it would end at `FF FF`. (`text.rs`)
 - In proportional text, a character that draws nothing takes its whole
   cell. (`text.rs`)
@@ -144,22 +144,36 @@ UART frames:
 
 ## Confirmed on a panel
 
-Each with fonts drawn mirrored, so the panel showed which file it read.
+On a panel whose kernel reports DGUS 112 and OS 16, with fonts drawn
+mirrored, so the panel showed which file it read. degus-re's
+`notes/fonts.md` has the whole of it; `degus-set`'s
+`DwinSet::number_font` and `DwinSet::text_font` say which font each
+control reads, and how.
 
-- A font is read as glyphs of one size, *W* × *H*: glyph *code* at
+- A gray font 0 is read by size, at any file number: data variables and
+  data inputs at their font size, one-byte text through its
+  `ascii_font` at half the font height, whatever its `font`, and the ASCII
+  of two-byte text through its `ascii_font`. A size it lacks draws
+  garbage. (`font.rs`)
+- A bitmap font 0 is read by width, at file 0 only, by numbers and the
+  ASCII of two-byte text. (`font.rs`)
+- Anything else is read as glyphs of one size, *W* × *H*: glyph *code* at
   *code* × *H* × ⌈*W*/8⌉ bytes from the start of the font's file, from code
-  0, a `BitmapFont`. (`font.rs`)
-  - One-byte text reads its font so, at `font_width` × `font_height`: font
-    15 at 16 × 32 drew clean. Font 0 too, so one-byte text in font 0 comes
-    out garbled: at 16 × 32, `0` shows the width 6 glyphs `@` to `E`, two
-    rows of each in every row of the cell. (`text.rs`)
-  - Data variables read a font other than 0 so, at `font_size` × 2
-    `font_size`: a copy of font 0 as font 114 came out garbled the same
-    way, `25.0` at width 64 as predicted. (`render.rs`)
-- Except font 0 for numbers, read by width: the glyph of the width where
-  font 0's layout puts it. Data variables read font 0 so, and text in GBK
-  reads its ASCII so from `ascii_font` 0: at 32 × 32, ASCII drew clean at
-  16 × 32. (`font.rs`, `render.rs`, `text.rs`)
+  0, a `BitmapFont`: by numbers at `font_size` × 2 `font_size`, by
+  one-byte text whose `ascii_font` is no gray font 0 at `font_width` ×
+  `font_height` (font 0 too, so a bitmap font 0 comes out garbled), and by
+  Unicode text by UTF-16 unit. (`font.rs`, `text.rs`)
+- Each character takes its font's cell, its glyph at the cell's left.
+  A number is laid out in a field of `integer_digits` + `decimal_digits`
+  (+ 1 for the point) + the unit's length characters, `font_size` each,
+  from `position` on: right-aligned, it ends where the field ends, drawn
+  with the cells' widths; centred, it starts half the field's spare
+  characters in. (`render.rs`)
+- Text is laid out by `font_width` × `font_height`: a centred or
+  right-aligned line counts `font_width` a character, and the text is
+  centred vertically by `font_height`. Lines advance by the cells' height
+  and `line_spacing`, and a line taller than the box is not drawn.
+  (`text.rs`)
 - Spacing, bit 7 of the encoding byte: a text display draws each character
   in its cell when the bit is clear, and at its glyph's width when it is
   set, the opposite of what the guide says (§7.13.1). A gray text is the
