@@ -58,7 +58,6 @@ use degus_codec::{Accumulator, Feed, Request, Response};
 pub use degus_codec::{Address, Crc, Space};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::RawMutex;
-use embassy_sync::mutex::Mutex as AsyncMutex;
 use embassy_sync::signal::Signal;
 use embedded_io_async::{Error as _, ErrorKind, Read as IoRead, Write as IoWrite};
 pub use route::{Fault, RouteError, Router, Upload};
@@ -219,7 +218,7 @@ pub struct Resources<M: RawMutex, const REQ: usize, const RESP: usize> {
     acc_buf: [u8; RESP],
     /// The data of a read's answer, part of a frame received, so it always
     /// fits.
-    reply_buf: AsyncMutex<M, [u8; RESP]>,
+    reply_buf: Mutex<M, [u8; RESP]>,
     shared: Shared<M>,
 }
 
@@ -230,7 +229,7 @@ impl<M: RawMutex, const REQ: usize, const RESP: usize> Resources<M, REQ, RESP> {
         Self {
             req_buf: [0; REQ],
             acc_buf: [0; RESP],
-            reply_buf: AsyncMutex::new([0; RESP]),
+            reply_buf: Mutex::new([0; RESP]),
             shared: Shared::new(),
         }
     }
@@ -246,7 +245,7 @@ impl<M: RawMutex, const REQ: usize, const RESP: usize> Default for Resources<M, 
 pub struct Display<'d, M: RawMutex, TX: IoWrite> {
     tx: TX,
     buf: &'d mut [u8],
-    reply_buf: &'d AsyncMutex<M, [u8]>,
+    reply_buf: &'d Mutex<M, [u8]>,
     shared: &'d Shared<M>,
     seq: u8,
     crc: Option<Crc>,
@@ -257,7 +256,7 @@ pub struct Display<'d, M: RawMutex, TX: IoWrite> {
 pub struct Runner<'d, M: RawMutex, RX: IoRead> {
     rx: RX,
     acc: Accumulator<&'d mut [u8]>,
-    reply_buf: &'d AsyncMutex<M, [u8]>,
+    reply_buf: &'d Mutex<M, [u8]>,
     shared: &'d Shared<M>,
 }
 
@@ -402,8 +401,9 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
         let data = self.transfer(Expect::Read { addr, len }, frame).await?;
         // The runner fills the reply buffer only for a request in flight, and
         // only this display makes them.
-        let reply = self.reply_buf.lock().await;
-        degus_serde::from_bytes(&reply[..data]).map_err(|e| Error::Decode(addr, e))
+        self.reply_buf
+            .lock(|reply| degus_serde::from_bytes(&reply[..data]))
+            .map_err(|e| Error::Decode(addr, e))
     }
 }
 
@@ -473,7 +473,7 @@ impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
                         rest
                     }
                     Feed::Frame(content, rest) => {
-                        receive(self.shared, self.reply_buf, content, router).await;
+                        receive(self.shared, self.reply_buf, content, router);
                         rest
                     }
                 };
@@ -484,9 +484,9 @@ impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
 
 /// Hands one frame's content on: an answer to the request waiting for it,
 /// the rest to `router`.
-async fn receive<M: RawMutex, R: Router + ?Sized>(
+fn receive<M: RawMutex, R: Router + ?Sized>(
     shared: &Shared<M>,
-    reply_buf: &AsyncMutex<M, [u8]>,
+    reply_buf: &Mutex<M, [u8]>,
     content: &[u8],
     router: &mut R,
 ) {
@@ -507,7 +507,7 @@ async fn receive<M: RawMutex, R: Router + ?Sized>(
     // Are we waiting for it? Then the read decodes it, and says if it is
     // not as long as asked.
     if let Some((_, seq)) = state.lock(|s| s.pending.take_if(|(e, _)| *e == expect)) {
-        reply_buf.lock().await[..data.len()].copy_from_slice(data);
+        reply_buf.lock(|reply| reply[..data.len()].copy_from_slice(data));
         shared.replied.signal((seq, data.len()));
     }
     // Or the late reply to a read nobody waits for any more?
