@@ -9,12 +9,12 @@ name = "degus"
 path = "src/main.rs"
 
 [dependencies]
-clap = { version = "4.6.7", features = ["derive"] }
+clap = { version = "4.6", features = ["derive"] }
 degus-codec.workspace = true
 degus-set.workspace = true
 degus-sim.workspace = true
 degus-sim-gui = { workspace = true, features = ["persistence"] }
-serialport = { version = "4.10.1", default-features = false, optional = true }
+serialport = { version = "4.10", default-features = false, optional = true }
 
 [dev-dependencies]
 hex-literal.workspace = true

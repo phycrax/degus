@@ -6,8 +6,8 @@ description = "Builds DWIN T5L WAE (DGUS_2) audio libraries"
 
 [dependencies]
 crc.workspace = true
-rubato = "5.0.1"
-symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis", "adpcm"] }
+rubato = "5.1"
+symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis", "adpcm"] }
 thiserror.workspace = true
 
 [dev-dependencies]

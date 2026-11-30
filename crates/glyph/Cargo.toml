@@ -5,6 +5,6 @@ edition.workspace = true
 description = "Renders TrueType and OpenType glyphs into coverage masks for bitmap fonts"
 
 [dependencies]
-ab_glyph_rasterizer = "0.1.10"
-skrifa = "0.50.0"
+ab_glyph_rasterizer = "0.1"
+skrifa = "0.50"
 thiserror.workspace = true

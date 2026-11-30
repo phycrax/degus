@@ -20,13 +20,13 @@ degus-sim = { path = "crates/sim" }
 degus-sim-gui = { path = "crates/sim-gui", default-features = false }
 degus-wae = { path = "crates/wae" }
 
-crc = "3.4.0"
-defmt = "1.0.1"
+crc = "3.4"
+defmt = "1.2"
 embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "73d6f6c376d01e350e3270d75c46a6d636356905" }
-embedded-io-async = "0.7.0"
-hex-literal = "1.1.0"
-serde = { version = "1.0.228", default-features = false }
-thiserror = "2.0.21"
+embedded-io-async = "0.7"
+hex-literal = "1.1"
+serde = { version = "1.0", default-features = false }
+thiserror = "2.0"
 
 [profile.dev.package."*"]
 opt-level = 3
