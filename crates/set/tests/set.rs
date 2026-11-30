@@ -7,7 +7,7 @@ use degus_set::controls::{
     Area, DataInput, DataType, DataVar, Encoding, IconVar, KeyCode, KeyTarget, Keyboard, Point,
     ProgressBar, TextVar, Touch, TouchAction, key,
 };
-use degus_set::font::{Bitmap, FONT0_LEN, Font0};
+use degus_set::font::{Bitmap, BitmapFont, FONT0_LEN, Font0};
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
 use degus_set::wae::{SampleFormat, Wae};
@@ -180,6 +180,7 @@ fn write_refuses_a_set_with_errors() {
 #[test]
 fn reports_controls_off_the_screen() {
     let mut set = panel();
+    set.fonts.insert(12, BitmapFont::new(8, 8, 128));
     let home = set.controls.page_mut(0);
     home.touch.push(Touch::new(
         Area::new(10, 10, 10, 50),
@@ -201,6 +202,7 @@ fn reports_controls_off_the_screen() {
     home.display.push(
         TextVar {
             area: Area::sized(700, 400, 200, 40),
+            font: 12,
             ..TextVar::default()
         }
         .into(),
@@ -578,7 +580,7 @@ fn reads_font_0_by_its_number_and_length() {
 }
 
 #[test]
-fn checks_the_sizes_controls_take_from_font_0() {
+fn checks_how_controls_read_font_0() {
     let mut set = panel();
     let text = |encoding, ascii_font, font, font_width| TextVar {
         area: Area::sized(10, 300, 200, 40),
@@ -598,22 +600,13 @@ fn checks_the_sizes_controls_take_from_font_0() {
         }
         .into(),
     );
-    // Only font 0 is checked.
-    home.display.push(
-        DataVar {
-            position: Point::new(10, 10),
-            font: 2,
-            font_size: 3,
-            ..DataVar::default()
-        }
-        .into(),
-    );
-    home.display.push(text(Encoding::Ascii, 0, 0, 65).into());
-    home.display.push(text(Encoding::Ascii, 0, 3, 65).into());
-    // GB2312 draws ASCII at half the width: 65 here, 12 next.
+    // One-byte and Unicode text read font 0 as glyphs of one size.
+    home.display.push(text(Encoding::Ascii, 0, 0, 16).into());
+    home.display.push(text(Encoding::Unicode, 0, 0, 16).into());
+    // GB2312 draws ASCII from font 0 by width, at half the width: 65 here,
+    // 12 next.
     home.display.push(text(Encoding::Gb2312, 0, 5, 130).into());
     home.display.push(text(Encoding::Gb2312, 0, 5, 24).into());
-    home.display.push(text(Encoding::Unicode, 0, 0, 16).into());
     home.display.push(text(Encoding::Gbk, 0, 0, 16).into());
     if let TouchAction::DataInput(input) = &mut set.controls.page_mut(1).touch[0].action {
         input.font_size = 70;
@@ -624,18 +617,145 @@ fn checks_the_sizes_controls_take_from_font_0() {
         [
             "error: page 0, display control 1: font_size 3 is not a width of font 0, which \
              has 4 to 64",
-            "error: page 0, display control 3: font_width 65 is not a width of font 0, which \
-             has 4 to 64",
-            "error: page 0, display control 5: font_width 130 draws ASCII from font 0 at half \
+            "error: page 0, display control 2: 8-bit text reads its font as glyphs of one \
+             size, but font 0 holds every size, so its characters would come out garbled: \
+             give it a font of 16x16",
+            "error: page 0, display control 3: Unicode text reads its font as glyphs of one \
+             size, but font 0 holds every size, so its characters would come out garbled: \
+             give it a font of 16x16",
+            "error: page 0, display control 4: font_width 130 draws ASCII from font 0 at half \
              of it, 65, which is not a width of font 0, which has 4 to 64",
-            "warning: page 0, display control 7: font is 0, but font 0 holds only ASCII: it \
-             has no Unicode characters",
-            "warning: page 0, display control 8: font is 0, but font 0 holds only ASCII: it \
+            "warning: page 0, display control 6: font is 0, but font 0 holds only ASCII: it \
              has no GBK characters",
             "error: page 1, touch control 0: font_size 70 is not a width of font 0, which has \
              4 to 64",
         ]
     );
+}
+
+#[test]
+fn checks_controls_against_their_bitmap_fonts() {
+    let mut set = panel();
+    // Font 15: 16 x 32 digits but '7'. Font 16: 8 x 16, blank.
+    let mut digits = BitmapFont::new(16, 32, 128);
+    for code in b"012345689".iter().copied() {
+        let mut glyph = Bitmap::new(16, 32);
+        glyph.set(0, 0, true);
+        digits.set(code.into(), glyph).unwrap();
+    }
+    set.fonts.insert(15, digits);
+    set.fonts.insert(16, BitmapFont::new(8, 16, 128));
+    let number = |font, font_size| DataVar {
+        position: Point::new(10, 10),
+        data_type: DataType::U16,
+        font,
+        font_size,
+        ..DataVar::default()
+    };
+    let text = |encoding, ascii_font, font, font_width, font_height| TextVar {
+        area: Area::sized(10, 300, 200, 40),
+        encoding,
+        ascii_font,
+        font,
+        font_width,
+        font_height,
+        ..TextVar::default()
+    };
+    let home = set.controls.page_mut(0);
+    // Data variables read a font at font_size x 2 font_size.
+    home.display.push(number(15, 16).into());
+    home.display.push(number(15, 8).into());
+    home.display.push(number(2, 8).into());
+    home.display.push(number(40, 8).into());
+    home.display.push(number(48, 8).into());
+    // One-byte text reads it at font_width x font_height, two-byte text
+    // its ASCII at half the width.
+    home.display
+        .push(text(Encoding::Ascii, 0, 15, 16, 32).into());
+    home.display
+        .push(text(Encoding::Ascii, 0, 16, 16, 32).into());
+    home.display.push(text(Encoding::Gbk, 16, 5, 16, 16).into());
+    home.display.push(text(Encoding::Gbk, 15, 5, 16, 16).into());
+
+    assert_eq!(
+        check(&set),
+        [
+            "warning: page 0, display control 1: font 15 draws nothing for '7'",
+            "error: page 0, display control 2: font 15's glyphs are 16x32, but it is read as \
+             8x16 glyphs here, so its characters would come out garbled",
+            "warning: page 0, display control 3: font 2 is not in the set: the display reads \
+             whatever its flash holds at file 2",
+            "error: page 0, display control 4: font 40 is the ICL 40.icl, not a font",
+            "error: page 0, display control 5: font 48 is the WAE 48.wae, not a font",
+            "error: page 0, display control 7: font 16's glyphs are 8x16, but it is read as \
+             16x32 glyphs here, so its characters would come out garbled",
+            "error: page 0, display control 9: font 15's glyphs are 16x32, but it is read as \
+             8x16 glyphs here, so its characters would come out garbled",
+        ]
+    );
+
+    // A font at file 0, font 0's, and one without glyphs.
+    let mut set = panel();
+    set.fonts.insert(0, BitmapFont::new(8, 16, 128));
+    set.fonts.insert(20, BitmapFont::new(8, 16, 0));
+    let diagnostics = check(&set);
+    assert!(
+        diagnostics.contains(
+            &"error: font 0: file 0 is font 0's, which data variables read by width: give \
+              the font another number"
+                .to_owned()
+        ),
+        "{diagnostics:#?}"
+    );
+    assert!(
+        diagnostics.contains(&"error: font 20: has no glyphs".to_owned()),
+        "{diagnostics:#?}"
+    );
+}
+
+#[test]
+fn reads_bitmap_fonts_by_their_names() {
+    let device = Device::new(SCREEN);
+    let mut font = BitmapFont::new(16, 32, 128);
+    let mut glyph = Bitmap::new(16, 32);
+    glyph.set(3, 4, true);
+    font.set(b'0'.into(), glyph).unwrap();
+    let mut set = DwinSet::new(device);
+    set.fonts.insert(15, font.clone());
+
+    // Written under a name that gives the glyph size, and read back by it.
+    let files = set.to_files().unwrap();
+    let file = files
+        .iter()
+        .find(|file| file.name == "15_16x32.bin")
+        .unwrap();
+    assert_eq!(file.bytes, font.to_bytes());
+    let read = DwinSet::from_files(files, device).unwrap();
+    assert_eq!(read.fonts, set.fonts);
+    assert!(read.files.is_empty());
+
+    // Any font file's ending, in any case.
+    let read = DwinSet::from_files([File::new("15_16X32.HZK", font.to_bytes())], device).unwrap();
+    assert_eq!(read.fonts.get(&15), Some(&font));
+
+    // Not whole glyphs, and two fonts of one number.
+    assert_matches!(
+        DwinSet::from_files([File::new("15_16x32.bin", vec![0; 65])], device),
+        Err(Error::Font { name, .. }) if name == "15_16x32.bin"
+    );
+    let two = [
+        File::new("15_16x32.bin", vec![0; 64]),
+        File::new("15_8x16.bin", vec![0; 16]),
+    ];
+    assert_matches!(
+        DwinSet::from_files(two, device),
+        Err(Error::Duplicate { .. })
+    );
+
+    // Other names stay plain files.
+    let read = DwinSet::from_files([File::new("15_font.bin", vec![0; 64])], device).unwrap();
+    assert!(read.fonts.is_empty());
+    assert_eq!(read.files.len(), 1);
 }
 
 #[test]

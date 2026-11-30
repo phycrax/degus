@@ -31,6 +31,10 @@ pub(crate) enum Role {
     /// File 0 ending as a font file does. Font 0 has no header, so whether
     /// it is one is up to its length.
     Font0,
+    /// A bitmap font of this file number, named as a set writes one:
+    /// `<n>_<W>x<H>` and a font file's ending. The file has no header, so
+    /// the name gives its glyph size.
+    Font(u8),
     Icl(u8),
     Wae(u8),
     Other,
@@ -54,6 +58,8 @@ impl Role {
             Role::Display
         } else if number == Some(0) && FONT_ENDINGS.iter().any(|end| lower.ends_with(end)) {
             Role::Font0
+        } else if let (Some(number), Some(_)) = (library, font_size(name)) {
+            Role::Font(number)
         } else {
             Role::Other
         }
@@ -74,6 +80,30 @@ pub(crate) fn icl_name(file: u8) -> String {
 /// The name a set writes the WAE of file number `file` under.
 pub(crate) fn wae_name(file: u8) -> String {
     format!("{file}.wae")
+}
+
+/// The name a set writes the bitmap font of file number `file` under,
+/// with its glyph size, which the file doesn't hold.
+pub(crate) fn font_name(file: u8, width: u16, height: u16) -> String {
+    format!("{file}_{width}x{height}.bin")
+}
+
+/// The glyph size a bitmap font's name gives, as [`font_name`] writes it:
+/// the file number, `_<W>x<H>`, and a font file's ending, ignoring case.
+pub(crate) fn font_size(name: &str) -> Option<(u16, u16)> {
+    let lower = name.to_ascii_lowercase();
+    let stem = FONT_ENDINGS
+        .iter()
+        .find_map(|end| lower.strip_suffix(end))?;
+    let size = stem
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .strip_prefix('_')?;
+    let (width, height) = size.split_once('x')?;
+    let parse = |digits: &str| {
+        let all_digits = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+        all_digits.then(|| digits.parse().ok()).flatten()
+    };
+    Some((parse(width)?, parse(height)?))
 }
 
 /// A file of a `DWIN_SET` folder.
@@ -133,6 +163,27 @@ mod tests {
         assert_eq!(number("13TouchFile.bin"), Some(13));
         assert_eq!(number("65535x.png"), Some(65535));
         assert_eq!(number("0000000000012.png"), Some(12));
+    }
+
+    #[test]
+    fn font_names_give_the_glyph_size() {
+        assert_eq!(font_name(15, 16, 32), "15_16x32.bin");
+        assert_eq!(font_size("15_16x32.bin"), Some((16, 32)));
+        assert_eq!(font_size("9_8X16.HZK"), Some((8, 16)));
+        assert_eq!(Role::of("15_16x32.bin"), Role::Font(15));
+        // Not a font's size, or not a font.
+        for name in [
+            "15_16x.bin",
+            "15_x32.bin",
+            "15_16x32a.bin",
+            "15_16x32.png",
+            "15.bin",
+        ] {
+            assert_eq!(font_size(name), None, "{name}");
+        }
+        // File 0 is font 0's, and fonts are numbered by a byte.
+        assert_eq!(Role::of("0_16x32.bin"), Role::Font0);
+        assert_eq!(Role::of("300_16x32.bin"), Role::Other);
     }
 
     #[test]

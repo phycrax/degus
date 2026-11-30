@@ -5,12 +5,12 @@ use degus_controls::{
     Area, DataInput, DataType, DataVar, Display, Encoding, IconVar, InputDataType, Keyboard,
     MAX_DISPLAYS_PER_PAGE, MAX_PAGES, Point, TextVar, Touch, TouchAction, key,
 };
-use degus_font::{FONT0_LEN, FONT0_WIDTHS};
+use degus_font::{Bitmap, FONT0_LEN, FONT0_WIDTHS};
 use degus_icl::Icl;
 
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, Role, TOUCH_FILE, icl_name, is_config_file, number,
-    wae_name,
+    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, Role, TOUCH_FILE, font_name, icl_name, is_config_file,
+    number, wae_name,
 };
 use crate::set::{DwinSet, LayoutProblem, last_number, layout_problems};
 
@@ -51,6 +51,8 @@ pub enum Location {
     },
     /// The WAE of this file number.
     Wae(u8),
+    /// The bitmap font of this file number.
+    Font(u8),
     /// The configuration, `T5LCFG.CFG`.
     Config,
     /// A file of [`DwinSet::files`], or one the set writes.
@@ -69,6 +71,7 @@ impl fmt::Display for Location {
             Location::Icl(file) => write!(f, "{}", icl_name(*file)),
             Location::Icon { icl, id } => write!(f, "{}, icon {id}", icl_name(*icl)),
             Location::Wae(file) => write!(f, "{}", wae_name(*file)),
+            Location::Font(file) => write!(f, "font {file}"),
             Location::Config => f.write_str(CONFIG_FILE),
             Location::File(name) => f.write_str(name),
         }
@@ -184,6 +187,20 @@ impl<'a> Checker<'a> {
         }
         if set.font0.is_some() {
             files.push((FONT0_FILE.to_owned(), FONT0_LEN));
+        }
+        for (&file, font) in &set.fonts {
+            if file == 0 {
+                self.error(
+                    Location::Font(0),
+                    "file 0 is font 0's, which data variables read by width: give the font \
+                     another number",
+                );
+            }
+            if font.is_empty() {
+                self.error(Location::Font(file), "has no glyphs");
+            }
+            let name = font_name(file, font.width(), font.height());
+            files.push((name, font.len() * font.glyph_len()));
         }
         for (&file, icl) in &set.icls {
             match icl.to_bytes(file) {
@@ -561,8 +578,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Checks the font of a data variable: font 0 must have its size, and
-    /// draw its digits, sign, decimal point and unit.
+    /// Checks the font of a data variable: it must hold glyphs of its size,
+    /// and draw its digits, sign, decimal point and unit.
     fn data_font(&mut self, at: &Location, data: &DataVar) {
         let signed = matches!(
             data.data_type,
@@ -589,9 +606,11 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks a number drawn with `font` at `width` that needs `chars`.
-    /// Only font 0 is checked, the one font whose layout degus knows.
+    /// Font 0 is read by width; any other font as glyphs of `width` × 2
+    /// `width`.
     fn number_font(&mut self, at: &Location, font: u8, width: u8, chars: &[u8]) {
         if font != 0 {
+            self.sized_font(at, font, width.into(), 2 * u16::from(width), chars);
             return;
         }
         if !FONT0_WIDTHS.contains(&width) {
@@ -605,56 +624,100 @@ impl<'a> Checker<'a> {
             // The font 0 a display comes with has all of ASCII.
             return;
         };
-        let mut missing: Vec<u8> = chars
-            .iter()
-            .copied()
-            .filter(|c| c.is_ascii_graphic())
-            .filter(|&c| font0.glyph(width, c).is_some_and(|glyph| glyph.is_blank()))
-            .collect();
-        missing.sort_unstable();
-        missing.dedup();
+        let missing = missing(chars, |c| font0.glyph(width, c));
         if !missing.is_empty() {
-            let list = missing
-                .iter()
-                .map(|&c| format!("{:?}", char::from(c)))
-                .collect::<Vec<_>>()
-                .join(", ");
             self.warning(
                 at.clone(),
-                format!("the set's font 0 draws nothing for {list} at width {width}"),
+                format!("the set's font 0 draws nothing for {missing} at width {width}"),
             );
         }
     }
 
-    /// Checks the fonts of a text display that uses font 0. The text is
-    /// only known at run time, so its characters are not checked.
-    fn text_font(&mut self, at: &Location, text: &TextVar) {
-        let two_bytes = match text.encoding {
-            Encoding::Ascii => {
-                if text.font == 0 && !FONT0_WIDTHS.contains(&text.font_width) {
-                    self.error(
-                        at.clone(),
-                        format!(
-                            "font_width {} is not a width of font 0, {FONT0_RANGE}",
-                            text.font_width
-                        ),
-                    );
-                }
-                return;
+    /// Checks `font`, read as glyphs of `width` × `height`: the set's font
+    /// of that number must hold glyphs of that size, and draw `chars`. A
+    /// font the set doesn't hold is the display's: its flash holds
+    /// whatever was downloaded there.
+    fn sized_font(&mut self, at: &Location, font: u8, width: u16, height: u16, chars: &[u8]) {
+        let set = self.set;
+        let Some(found) = set.fonts.get(&font) else {
+            if set.icls.contains_key(&font) {
+                self.error(
+                    at.clone(),
+                    format!("font {font} is the ICL {}, not a font", icl_name(font)),
+                );
+            } else if set.waes.contains_key(&font) {
+                self.error(
+                    at.clone(),
+                    format!("font {font} is the WAE {}, not a font", wae_name(font)),
+                );
+            } else if !set
+                .files
+                .keys()
+                .any(|name| number(name) == Some(u16::from(font)))
+            {
+                self.warning(
+                    at.clone(),
+                    format!(
+                        "font {font} is not in the set: the display reads whatever its flash \
+                         holds at file {font}"
+                    ),
+                );
             }
-            Encoding::Gb2312 | Encoding::Gbk | Encoding::Big5 | Encoding::ShiftJis => true,
-            Encoding::Unicode => false,
+            return;
         };
-        // The two-byte encodings draw ASCII from ascii_font at half the
-        // width (DWIN's guide, 7.13.1).
-        let ascii = text.font_width / 2;
-        if two_bytes && text.ascii_font == 0 && !FONT0_WIDTHS.contains(&ascii) {
+        if (found.width(), found.height()) != (width, height) {
             self.error(
                 at.clone(),
                 format!(
-                    "font_width {} draws ASCII from font 0 at half of it, {ascii}, which is \
-                     not a width of font 0, {FONT0_RANGE}",
-                    text.font_width
+                    "font {font}'s glyphs are {}x{}, but it is read as {width}x{height} glyphs \
+                     here, so its characters would come out garbled",
+                    found.width(),
+                    found.height()
+                ),
+            );
+            return;
+        }
+        let missing = missing(chars, |c| found.glyph(c.into()));
+        if !missing.is_empty() {
+            self.warning(
+                at.clone(),
+                format!("font {font} draws nothing for {missing}"),
+            );
+        }
+    }
+
+    /// Checks the fonts of a text display. One-byte and Unicode text reads
+    /// its font as glyphs of its font size; two-byte text reads its ASCII
+    /// font as data variables do, at half the width (DWIN's guide, 7.13.1).
+    /// The text is only known at run time, so its characters are not
+    /// checked.
+    fn text_font(&mut self, at: &Location, text: &TextVar) {
+        let (width, height) = (text.font_width, u16::from(text.font_height));
+        if matches!(text.encoding, Encoding::Ascii | Encoding::Unicode) {
+            if text.font == 0 {
+                self.error(
+                    at.clone(),
+                    format!(
+                        "{} text reads its font as glyphs of one size, but font 0 holds every \
+                         size, so its characters would come out garbled: give it a font of \
+                         {width}x{height}",
+                        encoding_name(text.encoding)
+                    ),
+                );
+            } else {
+                self.sized_font(at, text.font, width.into(), height, &[]);
+            }
+            return;
+        }
+        let ascii = width / 2;
+        if text.ascii_font != 0 {
+            self.sized_font(at, text.ascii_font, ascii.into(), height, &[]);
+        } else if !FONT0_WIDTHS.contains(&ascii) {
+            self.error(
+                at.clone(),
+                format!(
+                    "font_width {width} draws ASCII from font 0 at half of it, {ascii}, which \
+                     is not a width of font 0, {FONT0_RANGE}"
                 ),
             );
         }
@@ -712,6 +775,24 @@ const FONT0_RANGE: fmt::FromFn<fn(&mut fmt::Formatter<'_>) -> fmt::Result> = fmt
         FONT0_WIDTHS.end()
     )
 });
+
+/// The graphic characters of `chars` that `glyph` gives no glyph for, or a
+/// blank one, for messages: `'7', 'g'`. Empty when there are none.
+fn missing<'a>(chars: &[u8], glyph: impl Fn(u8) -> Option<&'a Bitmap>) -> String {
+    let mut missing: Vec<u8> = chars
+        .iter()
+        .copied()
+        .filter(|c| c.is_ascii_graphic())
+        .filter(|&c| glyph(c).is_none_or(Bitmap::is_blank))
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    missing
+        .iter()
+        .map(|&c| format!("{:?}", char::from(c)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// The characters a number needs: digits, and a sign and a decimal point
 /// if it has them.

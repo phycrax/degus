@@ -4,14 +4,15 @@ use std::path::Path;
 
 use degus_config::Config;
 use degus_controls::Controls;
-use degus_font::{FONT0_LEN, Font0};
+use degus_font::{BitmapFont, FONT0_LEN, Font0};
 use degus_icl::{Chip, Icl};
 use degus_wae::Wae;
 
 use crate::check::Diagnostic;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, Role, TOUCH_FILE, icl_name, number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, Role, TOUCH_FILE, font_name, font_size, icl_name,
+    number, wae_name,
 };
 
 /// The folder the display downloads from the root of its SD card.
@@ -78,10 +79,15 @@ pub struct DwinSet {
     pub config: Option<Config>,
     /// Files 13 and 14: the touch and display controls of every page.
     pub controls: Controls,
-    /// Font 0, written as `0_DWIN_ASC.HZK`. Without it, the display keeps
+    /// Font 0, written as `0_DWIN_ASC.HZK`: the font data variables and the
+    /// ASCII of two-byte text read by width. Without it, the display keeps
     /// the font 0 it has: the one it came with, unless a download replaced
     /// it.
     pub font0: Option<Font0>,
+    /// Bitmap fonts by file number, written as `<n>_<W>x<H>.bin`: fonts
+    /// of one glyph size, which a control reads at its own glyph size. File
+    /// 0 is font 0's.
+    pub fonts: BTreeMap<u8, BitmapFont>,
     /// Icon libraries by file number, written as `<n>.icl`.
     pub icls: BTreeMap<u8, Icl>,
     /// Audio libraries by file number, written as `<n>.wae`.
@@ -108,6 +114,7 @@ impl DwinSet {
             config: None,
             controls: Controls::new(),
             font0: None,
+            fonts: BTreeMap::new(),
             icls: BTreeMap::new(),
             waes: BTreeMap::new(),
             files: BTreeMap::new(),
@@ -149,6 +156,9 @@ impl DwinSet {
     ///   back as `0_DWIN_ASC.HZK`. Font 0 has no header, so a file 0 of
     ///   another length goes in [`DwinSet::files`], and
     ///   [`DwinSet::check`] warns about it;
+    /// - a numbered file named `<n>_<W>x<H>` with a font file's ending,
+    ///   `.bin`, `.hzk` or `.dzk`, is the bitmap font of its number, with
+    ///   glyphs of W × H, and is written back as `<n>_<W>x<H>.bin`;
     /// - the other files go in [`DwinSet::files`].
     ///
     /// Names are matched ignoring case. Fails on two files with the same
@@ -182,6 +192,18 @@ impl DwinSet {
                 Role::Font0 if file.bytes.len() == FONT0_LEN => {
                     let font = Font0::from_bytes(&file.bytes).expect("font 0's length reads");
                     set.font0 = Some(font);
+                }
+                Role::Font(number) => {
+                    let (width, height) =
+                        font_size(&file.name).expect("a font's name has its size");
+                    let font =
+                        BitmapFont::from_bytes(width, height, &file.bytes).map_err(|source| {
+                            Error::Font {
+                                name: file.name.clone(),
+                                source,
+                            }
+                        })?;
+                    set.fonts.insert(number, font);
                 }
                 Role::Icl(number) => {
                     let icl = Icl::from_bytes(&file.bytes).map_err(|source| Error::Icl {
@@ -228,6 +250,10 @@ impl DwinSet {
         files.push(File::new(DISPLAY_FILE, controls.display));
         if let Some(font) = &self.font0 {
             files.push(File::new(FONT0_FILE, font.to_bytes()));
+        }
+        for (&file, font) in &self.fonts {
+            let name = font_name(file, font.width(), font.height());
+            files.push(File::new(name, font.to_bytes()));
         }
         for (&file, icl) in &self.icls {
             let bytes = icl

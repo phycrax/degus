@@ -51,13 +51,14 @@ writes to an SD card and download it to the display.
 ## What degus does
 
 - A `DwinSet` holds everything in `DWIN_SET`: the configuration, the touch
-  and display controls of every page, the icon and audio libraries by file
-  number, font 0, and any other files, such as the other fonts.
+  and display controls of every page, the icon and audio libraries and the
+  bitmap fonts by file number, font 0, and any other files.
 - `DwinSet::check` reports problems by location: controls off the screen,
   icons and libraries a control names but the set lacks, pages without
   a background, icons too large for the chip, files that run into each
   other in flash, font 0 sizes that controls ask for but font 0 lacks,
-  digits the set's font 0 doesn't draw, and more.
+  fonts a control reads at another glyph size than theirs, text in font 0,
+  digits a font doesn't draw, and more.
 - `DwinSet::write` checks the set, refuses it on errors and writes the
   folder.
 - `DwinSet::read` reads a folder back, including one made by DWIN's tools.
