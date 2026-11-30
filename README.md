@@ -74,11 +74,11 @@ The formats it writes, and reads back:
   text display, DGUSII text and progress bar. Other controls in files made
   by DWIN's tools are kept as they are;
 - panel configuration, `T5LCFG.CFG`;
-- bitmap fonts, 1 bit per pixel, drawn from a TrueType or OpenType font
-  with hinting for 1-bit pixels: fonts of one glyph size, which controls
-  read at their own glyph size, and font 0, the ASCII font in every size
-  that data variables read by width. Text reads font 0 as one glyph size
-  too, so in font 0 it comes out garbled;
+- bitmap fonts, 1 bit per pixel, as DWIN's tools make them: fonts of one
+  glyph size, which controls read at their own glyph size, and bitmap
+  font 0, the ASCII font in every size that data variables read by width.
+  Text reads font 0 as one glyph size too, so in font 0 it comes out
+  garbled. degus reads and writes them, but doesn't draw them;
 - gray fonts (`DGUS_2`), whose glyphs have 16 or 256 levels of coverage,
   for DGUSII text controls, which draw them with smooth edges. They are
   drawn from a TrueType or OpenType font into Unicode fonts; GB2312, GBK,
@@ -189,8 +189,8 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-wae` | WAE audio libraries. |
 | `degus-controls` | Touch (13) and display (14) control files. |
 | `degus-config` | `T5LCFG.CFG`. |
-| `degus-font` | Bitmap fonts, font 0 and fonts of one glyph size, and gray fonts. |
-| `degus-glyph` | Draws TrueType and OpenType glyphs for bitmap and gray fonts. |
+| `degus-font` | Gray fonts and gray fonts 0, drawn and read; bitmap fonts, read. |
+| `degus-glyph` | Draws TrueType and OpenType glyphs for the gray fonts. |
 | `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
 | `degus-serde` | VP values, with serde. `no_std`. |
 | `degus-codec` | UART frames, for either end of the link. `no_std`. |

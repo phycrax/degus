@@ -4,7 +4,7 @@ use std::path::Path;
 
 use degus_config::Config;
 use degus_controls::Controls;
-use degus_font::{BitmapFont, FONT0_LEN, Font0, GRAY_MAGIC, GRAY_VERSION, GrayFont};
+use degus_font::{BITMAP_FONT0_LEN, BitmapFont, BitmapFont0, GRAY_MAGIC, GRAY_VERSION, GrayFont};
 use degus_icl::{Chip, Icl};
 use degus_wae::Wae;
 
@@ -83,7 +83,7 @@ pub struct DwinSet {
     /// ASCII of two-byte text read by width. Without it, the display keeps
     /// the font 0 it has: the one it came with, unless a download replaced
     /// it.
-    pub font0: Option<Font0>,
+    pub font0: Option<BitmapFont0>,
     /// Bitmap fonts by file number, written as `<n>_<W>x<H>.bin`: fonts
     /// of one glyph size, which a control reads at its own glyph size. File
     /// 0 is font 0's.
@@ -156,7 +156,7 @@ impl DwinSet {
     /// - files ending in `.icl` and `.wae` are the libraries of their file
     ///   numbers, which are written back as `<n>.icl` and `<n>.wae`;
     /// - file 0 ending in `.hzk`, `.dzk` or `.bin` is font 0 when it is
-    ///   [`FONT0_LEN`](degus_font::FONT0_LEN) bytes long, and is written
+    ///   [`BITMAP_FONT0_LEN`](degus_font::BITMAP_FONT0_LEN) bytes long, and is written
     ///   back as `0_DWIN_ASC.HZK`. Font 0 has no header, so a file 0 of
     ///   another length goes in [`DwinSet::files`], and
     ///   [`DwinSet::check`] warns about it;
@@ -214,8 +214,8 @@ impl DwinSet {
                 Role::Config => set.config = Some(Config::from_bytes(&file.bytes)?),
                 Role::Touch => touch = Some(file.bytes),
                 Role::Display => display = Some(file.bytes),
-                Role::Font0 if file.bytes.len() == FONT0_LEN => {
-                    let font = Font0::from_bytes(&file.bytes).expect("font 0's length reads");
+                Role::Font0 if file.bytes.len() == BITMAP_FONT0_LEN => {
+                    let font = BitmapFont0::from_bytes(&file.bytes).expect("font 0's length reads");
                     set.font0 = Some(font);
                 }
                 Role::Font(number) => {

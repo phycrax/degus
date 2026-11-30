@@ -160,7 +160,7 @@ pub(crate) fn scaled(pixels: u16, scale: u8) -> u16 {
 mod tests {
     use std::assert_matches;
 
-    use degus_set::font::{BitmapFont, Font0};
+    use degus_set::font::{BitmapFont, BitmapFont0};
     use degus_set::{Device, Size};
 
     use super::*;
@@ -169,7 +169,7 @@ mod tests {
     /// 3, 8 × 2: code 1 a dot top right over a full row.
     fn set() -> DwinSet {
         let mut set = DwinSet::new(Device::new(Size::new(20, 20)));
-        let mut font0 = Font0::new();
+        let mut font0 = BitmapFont0::new();
         font0
             .set(4, b'I', Bitmap::from_fn(4, 8, |x, _| x == 1))
             .unwrap();

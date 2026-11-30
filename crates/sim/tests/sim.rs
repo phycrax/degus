@@ -12,7 +12,7 @@ use degus_set::controls::{
     Point, ProgressBar, Spacing, TextVar, Touch, TouchAction, rgb565,
 };
 use degus_set::font::{
-    Bitmap, BitmapFont, Depth, Font0, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+    Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
@@ -30,8 +30,8 @@ const YELLOW: Rgb<u8> = Rgb([255, 255, 0]);
 
 /// Font 0 at widths 4 and 8: every printable character is a line down its
 /// first column, so each character drawn shows where its cell starts.
-fn font0() -> Font0 {
-    let mut font = Font0::new();
+fn font0() -> BitmapFont0 {
+    let mut font = BitmapFont0::new();
     for width in [4u8, 8] {
         for code in b'!'..=b'~' {
             let glyph = Bitmap::from_fn(width.into(), 2 * u16::from(width), |x, _| x == 0);

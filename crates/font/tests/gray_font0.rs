@@ -1,0 +1,196 @@
+use std::assert_matches;
+
+use degus_font::{Depth, Error, GrayChar, GrayEncoding, GrayFont, GrayFont0, GrayGlyph};
+
+/// CRC-16/MODBUS, computed bit by bit.
+fn modbus(bytes: &[u8]) -> u16 {
+    let mut crc = 0xFFFF_u16;
+    for &b in bytes {
+        crc ^= u16::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                crc >> 1 ^ 0xA001
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    crc
+}
+
+/// The entry of `code` in the index of the size whose block starts at
+/// `block`.
+fn entry(bytes: &[u8], block: usize, code: usize) -> &[u8] {
+    &bytes[block + 5 * code..][..5]
+}
+
+/// A 4-bit font 0 of two sizes. Size 8: 4x2 cells, a 3-wide 'A' of levels
+/// 1 to 6, left to right and top to bottom, a space 4 wide, a carriage
+/// return and a line feed. Size 16: 6x4 cells and a 2-wide 'B', fully
+/// covered.
+fn small() -> GrayFont0 {
+    let mut eight = GrayFont::new(4, 2, GrayEncoding::Ascii, Depth::Four);
+    let a = GrayGlyph::from_fn(3, 4, 2, |x, y| if x < 3 { (1 + x + 3 * y) * 17 } else { 0 });
+    eight.insert(0x41, GrayChar::Glyph(a)).unwrap();
+    eight.insert(0x20, GrayChar::Space { width: 4 }).unwrap();
+    eight
+        .insert(0x0D, GrayChar::CarriageReturn { width: 4 })
+        .unwrap();
+    eight.insert(0x0A, GrayChar::LineFeed { width: 4 }).unwrap();
+
+    let mut sixteen = GrayFont::new(6, 4, GrayEncoding::Ascii, Depth::Four);
+    let b = GrayGlyph::from_fn(2, 6, 4, |x, _| if x < 2 { 255 } else { 0 });
+    sixteen.insert(0x42, GrayChar::Glyph(b)).unwrap();
+
+    let mut font = GrayFont0::new();
+    font.insert(8, eight).unwrap();
+    font.insert(16, sixteen).unwrap();
+    font
+}
+
+/// `bytes` with `bytes[at]` set to `byte`, and the CRC made to match.
+fn with(bytes: &[u8], at: usize, byte: u8) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    bytes[at] = byte;
+    let crc = modbus(&bytes[8..]).to_le_bytes();
+    bytes[6..8].copy_from_slice(&crc);
+    bytes
+}
+
+#[test]
+fn files_have_font0_16_s_header_size_table_and_blocks() {
+    let bytes = small().to_bytes(0).unwrap();
+    assert_eq!(&bytes[..6], b"DGUS_2");
+    assert_eq!(
+        u16::from_le_bytes([bytes[6], bytes[7]]),
+        modbus(&bytes[8..])
+    );
+    assert_eq!(&bytes[8..12], &(bytes.len() as u32 - 8).to_be_bytes());
+    assert_eq!(&bytes[12..15], &[2, 2, 0], "version, two sizes, 16 levels");
+    assert!(bytes[15..0x40].iter().all(|&b| b == 0));
+
+    // The size table: the entry of size s at s * 8, the block's address.
+    assert_eq!(&bytes[0x40..0x48], &[0x5A, 4, 2, 1, 0, 0, 0x08, 0x00]);
+    assert_eq!(&bytes[0x80..0x88], &[0x5A, 6, 4, 1, 0, 0, 0x0D, 0x04]);
+    assert!(bytes[0x48..0x80].iter().all(|&b| b == 0));
+    assert!(bytes[0x88..0x800].iter().all(|&b| b == 0));
+
+    // Size 8's block: 256 entries, then the glyphs, at file addresses.
+    assert_eq!(entry(&bytes, 0x800, 0x41), &[3, 0xF0, 0, 0x0D, 0x00]);
+    assert_eq!(entry(&bytes, 0x800, 0x20), &[4, 0x30, 0, 0, 0]);
+    assert_eq!(entry(&bytes, 0x800, 0x0D), &[4, 0x10, 0, 0, 0]);
+    assert_eq!(entry(&bytes, 0x800, 0x0A), &[4, 0x20, 0, 0, 0]);
+    assert_eq!(entry(&bytes, 0x800, 0x42), &[0; 5]);
+    // 'A' as its 3 columns only, one run of pixels across the rows,
+    // padded to an even length.
+    assert_eq!(&bytes[0xD00..0xD04], &[0x12, 0x34, 0x56, 0x00]);
+
+    // Size 16's block follows.
+    assert_eq!(entry(&bytes, 0xD04, 0x42), &[2, 0xF0, 0, 0x12, 0x04]);
+    assert_eq!(&bytes[0x1204..], &[0xFF; 4]);
+}
+
+#[test]
+fn files_read_back_as_written() {
+    let font = small();
+    for file in [0, 23] {
+        let read = GrayFont0::from_bytes(&font.to_bytes(file).unwrap()).unwrap();
+        assert_eq!(read, font, "file {file}");
+    }
+    assert_eq!(format!("{font:?}"), "GrayFont0 { sizes [8, 16] }");
+    assert_eq!(font.size(8).unwrap().width(), 4);
+    assert_eq!(font.size(12), None);
+}
+
+#[test]
+fn sizes_are_4_bit_ascii_fonts() {
+    let ascii = GrayFont::new(4, 8, GrayEncoding::Ascii, Depth::Four);
+    let mut font = GrayFont0::new();
+    assert_matches!(font.insert(3, ascii.clone()), Err(Error::GrayFont0Size(3)));
+    let unicode = GrayFont::new(4, 8, GrayEncoding::Unicode, Depth::Four);
+    assert_matches!(
+        font.insert(4, unicode),
+        Err(Error::GrayFont0Font { size: 4, reason }) if reason.contains("ASCII")
+    );
+    let eight = GrayFont::new(4, 8, GrayEncoding::Ascii, Depth::Eight);
+    assert_matches!(
+        font.insert(4, eight),
+        Err(Error::GrayFont0Font { size: 4, reason }) if reason.contains("4-bit")
+    );
+    assert_matches!(font.insert(255, ascii.clone()), Ok(None));
+    assert_matches!(font.insert(255, ascii), Ok(Some(_)));
+    assert!(font.remove(255).is_some());
+    assert_eq!(font.sizes().count(), 0);
+}
+
+#[test]
+fn gray_fonts_and_gray_fonts_0_are_told_apart_by_version() {
+    let font0 = small().to_bytes(0).unwrap();
+    assert_matches!(GrayFont::from_bytes(&font0), Err(Error::GrayVersion(2)));
+    let gray = GrayFont::new(2, 2, GrayEncoding::Ascii, Depth::Four)
+        .to_bytes(0)
+        .unwrap();
+    assert_matches!(
+        GrayFont0::from_bytes(&gray),
+        Err(Error::GrayFont0Version(1))
+    );
+}
+
+#[test]
+fn rejects_damaged_files() {
+    let good = small().to_bytes(0).unwrap();
+    assert_matches!(GrayFont0::from_bytes(b"DGUS_2"), Err(Error::NotGray));
+    assert_matches!(
+        GrayFont0::from_bytes(&with(&good, 0, b'X')),
+        Err(Error::NotGray)
+    );
+    assert_matches!(
+        GrayFont0::from_bytes(&good[..0x7FF]),
+        Err(Error::GrayDamaged(reason)) if reason.contains("header")
+    );
+    // 8-bit, which panels draw broken.
+    assert_matches!(
+        GrayFont0::from_bytes(&with(&good, 14, 1)),
+        Err(Error::GrayFont0Depth(1))
+    );
+    assert_matches!(
+        GrayFont0::from_bytes(&with(&good, 13, 3)),
+        Err(Error::GrayDamaged(reason)) if reason.contains("count of sizes")
+    );
+    // A size's entry not marked 5A, and one whose third byte isn't 1.
+    for at in [0x40, 0x43] {
+        assert_matches!(
+            GrayFont0::from_bytes(&with(&good, at, 7)),
+            Err(Error::GrayDamaged(reason)) if reason.contains("table entry"),
+            "{at:#X}"
+        );
+    }
+    // Size 16's block, and its 'B', moved past the end.
+    assert_matches!(
+        GrayFont0::from_bytes(&with(&good, 0x85, 0x01)),
+        Err(Error::GrayDamaged(reason)) if reason.contains("index")
+    );
+    assert_matches!(
+        GrayFont0::from_bytes(&with(&good, 0xD04 + 5 * 0x42 + 3, 0x13)),
+        Err(Error::GrayDamaged(reason)) if reason.contains("glyph")
+    );
+    assert_matches!(
+        GrayFont0::from_bytes(&with(&good, 0x800 + 5 * 0x41 + 1, 0x70)),
+        Err(Error::GrayEntry {
+            code: 0x41,
+            kind: 7
+        })
+    );
+
+    let mut bad_crc = good.clone();
+    bad_crc[6] ^= 1;
+    assert_matches!(
+        GrayFont0::from_bytes(&bad_crc),
+        Err(Error::GrayDamaged(reason)) if reason.contains("CRC")
+    );
+    let bad_length = with(&good, 11, good[11] ^ 1);
+    assert_matches!(
+        GrayFont0::from_bytes(&bad_length),
+        Err(Error::GrayDamaged(reason)) if reason.contains("length")
+    );
+}

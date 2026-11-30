@@ -11,9 +11,9 @@ pub const GRAY_MAGIC: [u8; 6] = *b"DGUS_2";
 pub const GRAY_VERSION: u8 = 1;
 
 const HEADER_LEN: usize = 0x100;
-const ENTRY_LEN: usize = 5;
+pub(crate) const ENTRY_LEN: usize = 5;
 /// The CRC and the length cover the file from here on.
-const CRC_START: usize = 8;
+pub(crate) const CRC_START: usize = 8;
 /// The top nibble of an entry's address word.
 const GLYPH: u8 = 0xF;
 const CARRIAGE_RETURN: u8 = 1;
@@ -22,7 +22,7 @@ const SPACE: u8 = 3;
 /// Glyph addresses take the low 28 bits of an entry's address word.
 const ADDRESS_MASK: u32 = 0x0FFF_FFFF;
 /// Flash bytes per file number: the display stores file N at N × 256 KB.
-const SLOT_SIZE: u64 = 256 * 1024;
+pub(crate) const SLOT_SIZE: u64 = 256 * 1024;
 /// A glyph must not cross a multiple of this in flash.
 const FLASH_BANK: u64 = 16 * 1024 * 1024;
 
@@ -244,7 +244,7 @@ impl Depth {
     }
 
     /// The coverage of a pixel stored as `level`.
-    fn coverage(self, level: u8) -> u8 {
+    pub(crate) fn coverage(self, level: u8) -> u8 {
         match self {
             Depth::Four => level * 17,
             Depth::Eight => level,
@@ -424,15 +424,14 @@ impl GrayFont {
             .ok_or(Error::GrayDamaged("its index runs past its end"))?;
         let glyph_len = depth.glyph_len(width, height);
         let (entries, _) = index.as_chunks::<ENTRY_LEN>();
-        for (code, &[char_width, a, b, c, d]) in (0..=u16::MAX).zip(entries) {
-            let word = u32::from_be_bytes([a, b, c, d]);
-            let char = match (word >> 28) as u8 {
-                0 => continue,
-                CARRIAGE_RETURN => GrayChar::CarriageReturn { width: char_width },
-                LINE_FEED => GrayChar::LineFeed { width: char_width },
-                SPACE => GrayChar::Space { width: char_width },
-                GLYPH => {
-                    let address = (word & ADDRESS_MASK) as usize;
+        for (code, &entry) in (0..=u16::MAX).zip(entries) {
+            let char = match read_entry(code, entry)? {
+                Entry::Empty => continue,
+                Entry::Char(char) => char,
+                Entry::Glyph {
+                    width: char_width,
+                    address,
+                } => {
                     if address == bytes.len() {
                         continue;
                     }
@@ -441,7 +440,6 @@ impl GrayFont {
                         .ok_or(Error::GrayDamaged("a glyph runs past its end"))?;
                     GrayChar::Glyph(read_glyph(data, char_width, width, height, depth))
                 }
-                kind => return Err(Error::GrayEntry { code, kind }),
             };
             font.chars.insert(code, char);
         }
@@ -476,32 +474,79 @@ impl GrayFont {
         let base = u64::from(file) * SLOT_SIZE;
         let glyph_len = self.depth.glyph_len(self.width, self.height);
         for (&code, char) in &self.chars {
-            let (char_width, word) = match char {
-                GrayChar::CarriageReturn { width } => (*width, u32::from(CARRIAGE_RETURN) << 28),
-                GrayChar::LineFeed { width } => (*width, u32::from(LINE_FEED) << 28),
-                GrayChar::Space { width } => (*width, u32::from(SPACE) << 28),
-                GrayChar::Glyph(glyph) => {
-                    let padding = bank_padding(base + bytes.len() as u64, glyph_len);
-                    bytes.resize(bytes.len() + padding, 0);
-                    let address = u32::try_from(bytes.len())
-                        .ok()
-                        .filter(|&address| address <= ADDRESS_MASK)
-                        .ok_or(Error::GrayTooLarge)?;
-                    write_glyph(&mut bytes, glyph, self.depth);
-                    (glyph.width, u32::from(GLYPH) << 28 | address)
-                }
-            };
+            let mut address = 0;
+            if let GrayChar::Glyph(glyph) = char {
+                let padding = bank_padding(base + bytes.len() as u64, glyph_len);
+                bytes.resize(bytes.len() + padding, 0);
+                address = glyph_address(bytes.len())?;
+                write_glyph(&mut bytes, glyph, self.depth);
+            }
             let at = HEADER_LEN + ENTRY_LEN * usize::from(code);
-            bytes[at] = char_width;
-            bytes[at + 1..at + ENTRY_LEN].copy_from_slice(&word.to_be_bytes());
+            bytes[at..at + ENTRY_LEN].copy_from_slice(&entry(char, address));
         }
-
-        let length = u32::try_from(bytes.len() - CRC_START).map_err(|_| Error::GrayTooLarge)?;
-        bytes[8..12].copy_from_slice(&length.to_be_bytes());
-        let crc = checksum(&bytes[CRC_START..]);
-        bytes[6..8].copy_from_slice(&crc.to_le_bytes());
+        seal(&mut bytes)?;
         Ok(bytes)
     }
+}
+
+/// What an index entry holds.
+pub(crate) enum Entry {
+    Empty,
+    /// A space, carriage return or line feed.
+    Char(GrayChar),
+    /// A glyph `width` wide at `address` in the file.
+    Glyph {
+        width: u8,
+        address: usize,
+    },
+}
+
+/// Reads the index entry of `code`: a width, then the kind in the top
+/// nibble of a big-endian address word.
+pub(crate) fn read_entry(code: u16, [width, a, b, c, d]: [u8; ENTRY_LEN]) -> Result<Entry> {
+    let word = u32::from_be_bytes([a, b, c, d]);
+    Ok(match (word >> 28) as u8 {
+        0 => Entry::Empty,
+        CARRIAGE_RETURN => Entry::Char(GrayChar::CarriageReturn { width }),
+        LINE_FEED => Entry::Char(GrayChar::LineFeed { width }),
+        SPACE => Entry::Char(GrayChar::Space { width }),
+        GLYPH => Entry::Glyph {
+            width,
+            address: (word & ADDRESS_MASK) as usize,
+        },
+        kind => return Err(Error::GrayEntry { code, kind }),
+    })
+}
+
+/// The index entry of `char`, whose glyph, if it has one, is at `address`.
+pub(crate) fn entry(char: &GrayChar, address: u32) -> [u8; ENTRY_LEN] {
+    let (width, kind) = match char {
+        GrayChar::CarriageReturn { width } => (*width, CARRIAGE_RETURN),
+        GrayChar::LineFeed { width } => (*width, LINE_FEED),
+        GrayChar::Space { width } => (*width, SPACE),
+        GrayChar::Glyph(glyph) => (glyph.width, GLYPH),
+    };
+    let [a, b, c, d] = (u32::from(kind) << 28 | address).to_be_bytes();
+    [width, a, b, c, d]
+}
+
+/// The address of a glyph `at` bytes into the file. An entry holds 28
+/// bits of it.
+pub(crate) fn glyph_address(at: usize) -> Result<u32> {
+    u32::try_from(at)
+        .ok()
+        .filter(|&address| address <= ADDRESS_MASK)
+        .ok_or(Error::GrayTooLarge)
+}
+
+/// Writes the length, less 8, and the CRC into a finished file's header,
+/// as fontbit4 and Font0_16 do.
+pub(crate) fn seal(bytes: &mut [u8]) -> Result<()> {
+    let length = u32::try_from(bytes.len() - CRC_START).map_err(|_| Error::GrayTooLarge)?;
+    bytes[8..12].copy_from_slice(&length.to_be_bytes());
+    let crc = checksum(&bytes[CRC_START..]);
+    bytes[6..8].copy_from_slice(&crc.to_le_bytes());
+    Ok(())
 }
 
 fn read_glyph(data: &[u8], width: u8, cell_width: u8, cell_height: u8, depth: Depth) -> GrayGlyph {
@@ -536,7 +581,7 @@ fn write_glyph(bytes: &mut Vec<u8>, glyph: &GrayGlyph, depth: Depth) {
 
 /// Zero bytes to insert before a glyph of `len` bytes that would start at
 /// flash address `start`, so that it does not cross a 16 MB boundary.
-fn bank_padding(start: u64, len: usize) -> usize {
+pub(crate) fn bank_padding(start: u64, len: usize) -> usize {
     if len == 0 {
         return 0;
     }
@@ -549,11 +594,11 @@ fn bank_padding(start: u64, len: usize) -> usize {
 }
 
 /// CRC-16/MODBUS, as the ICL and WAE files have it.
-fn checksum(bytes: &[u8]) -> u16 {
+pub(crate) fn checksum(bytes: &[u8]) -> u16 {
     Crc::<u16>::new(&CRC_16_MODBUS).checksum(bytes)
 }
 
-fn be32(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn be32(bytes: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 

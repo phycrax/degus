@@ -1,6 +1,6 @@
 use std::assert_matches;
 
-use degus_font::{Bitmap, Error, FONT0_LEN, Font0};
+use degus_font::{BITMAP_FONT0_LEN, Bitmap, BitmapFont0, Error};
 
 /// Where the spec puts the glyph of `code` at `width`.
 fn offset(width: u8, code: u8) -> usize {
@@ -20,8 +20,8 @@ fn pattern(width: u8, code: u8) -> Bitmap {
     })
 }
 
-fn patterned() -> Font0 {
-    let mut font = Font0::new();
+fn patterned() -> BitmapFont0 {
+    let mut font = BitmapFont0::new();
     for width in 4..=64 {
         for code in 0..=127 {
             font.set(width, code, pattern(width, code)).unwrap();
@@ -32,8 +32,8 @@ fn patterned() -> Font0 {
 
 #[test]
 fn a_blank_font_0_is_all_zeros() {
-    let bytes = Font0::new().to_bytes();
-    assert_eq!(bytes.len(), FONT0_LEN);
+    let bytes = BitmapFont0::new().to_bytes();
+    assert_eq!(bytes.len(), BITMAP_FONT0_LEN);
     assert!(bytes.iter().all(|&b| b == 0));
 }
 
@@ -60,7 +60,7 @@ fn glyphs_sit_where_the_spec_puts_them() {
         );
     }
     // The last glyph ends the file.
-    assert_eq!(offset(64, 127) + 2 * 64 * 8, FONT0_LEN);
+    assert_eq!(offset(64, 127) + 2 * 64 * 8, BITMAP_FONT0_LEN);
 }
 
 #[test]
@@ -95,19 +95,19 @@ fn rows_are_most_significant_bit_first_and_padded() {
 fn files_read_back_as_written() {
     let font = patterned();
     let bytes = font.to_bytes();
-    let read = Font0::from_bytes(&bytes).unwrap();
+    let read = BitmapFont0::from_bytes(&bytes).unwrap();
     assert_eq!(read, font);
     assert_eq!(read.to_bytes(), bytes);
     assert_eq!(read.glyph(12, 103), Some(&pattern(12, 103)));
-    assert_eq!(format!("{read:?}"), "Font0 { glyphs: 7808 drawn }");
+    assert_eq!(format!("{read:?}"), "BitmapFont0 { glyphs: 7808 drawn }");
 }
 
 #[test]
 fn bits_past_a_glyph_s_width_are_ignored() {
-    let mut bytes = Font0::new().to_bytes();
+    let mut bytes = BitmapFont0::new().to_bytes();
     // Width 4: one byte a row, of which the low 4 bits are past the width.
     bytes[0] = 0x9F;
-    let font = Font0::from_bytes(&bytes).unwrap();
+    let font = BitmapFont0::from_bytes(&bytes).unwrap();
     let glyph = font.glyph(4, 0).unwrap();
     assert_eq!(glyph.as_bytes()[0], 0x90);
     assert!(glyph.get(0, 0) && !glyph.get(1, 0) && glyph.get(3, 0));
@@ -116,7 +116,7 @@ fn bits_past_a_glyph_s_width_are_ignored() {
 
 #[test]
 fn glyphs_are_listed_by_width_then_code() {
-    let font = Font0::new();
+    let font = BitmapFont0::new();
     let mut glyphs = font.glyphs();
     let (w, code, glyph) = glyphs.next().unwrap();
     assert_eq!((w, code, glyph.width(), glyph.height()), (4, 0, 4, 8));
@@ -128,18 +128,21 @@ fn glyphs_are_listed_by_width_then_code() {
 #[test]
 fn bad_files_widths_codes_and_sizes_are_errors() {
     assert_matches!(
-        Font0::from_bytes(&vec![0; FONT0_LEN - 1]),
-        Err(Error::Font0Length(len)) if len == FONT0_LEN - 1
+        BitmapFont0::from_bytes(&vec![0; BITMAP_FONT0_LEN - 1]),
+        Err(Error::BitmapFont0Length(len)) if len == BITMAP_FONT0_LEN - 1
     );
-    let mut font = Font0::new();
-    assert_matches!(font.set(3, 0, Bitmap::new(3, 6)), Err(Error::Font0Width(3)));
+    let mut font = BitmapFont0::new();
+    assert_matches!(
+        font.set(3, 0, Bitmap::new(3, 6)),
+        Err(Error::BitmapFont0Width(3))
+    );
     assert_matches!(
         font.set(65, 0, Bitmap::new(65, 130)),
-        Err(Error::Font0Width(65))
+        Err(Error::BitmapFont0Width(65))
     );
     assert_matches!(
         font.set(8, 128, Bitmap::new(8, 16)),
-        Err(Error::Font0Code(128))
+        Err(Error::BitmapFont0Code(128))
     );
     assert_matches!(
         font.set(8, 65, Bitmap::new(8, 15)),

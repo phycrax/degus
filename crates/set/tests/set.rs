@@ -8,7 +8,8 @@ use degus_set::controls::{
     Keyboard, Point, ProgressBar, TextVar, Touch, TouchAction, key,
 };
 use degus_set::font::{
-    Bitmap, BitmapFont, Depth, FONT0_LEN, Font0, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+    BITMAP_FONT0_LEN, Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont,
+    GrayGlyph,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
@@ -28,8 +29,8 @@ fn icl(icons: &[(u16, u32, u32)]) -> Icl {
 }
 
 /// A font 0 with a pixel in every glyph, so that every character is drawn.
-fn font0() -> Font0 {
-    let mut font = Font0::new();
+fn font0() -> BitmapFont0 {
+    let mut font = BitmapFont0::new();
     for width in 4..=64 {
         for code in 0..=127 {
             let mut glyph = Bitmap::new(width.into(), 2 * u16::from(width));
@@ -562,7 +563,7 @@ fn reads_font_0_by_its_number_and_length() {
         check(&short),
         [format!(
             "warning: 0_DWIN_ASC.HZK: the display reads file 0 as font 0, but this is 1000 \
-             bytes, not the {FONT0_LEN} of font 0"
+             bytes, not the {BITMAP_FONT0_LEN} of font 0"
         )]
     );
 

@@ -5,7 +5,7 @@ use degus_controls::{
     Area, DataInput, DataType, DataVar, Display, Encoding, GrayTextVar, IconVar, InputDataType,
     Keyboard, MAX_DISPLAYS_PER_PAGE, MAX_PAGES, MAX_SCALE, Point, TextVar, Touch, TouchAction, key,
 };
-use degus_font::{Bitmap, FONT0_LEN, FONT0_WIDTHS};
+use degus_font::{BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS, Bitmap};
 use degus_icl::Icl;
 
 use crate::file::{
@@ -192,7 +192,7 @@ impl<'a> Checker<'a> {
             }
         }
         if set.font0.is_some() {
-            files.push((FONT0_FILE.to_owned(), FONT0_LEN));
+            files.push((FONT0_FILE.to_owned(), BITMAP_FONT0_LEN));
         }
         for (&file, font) in &set.fonts {
             if file == 0 {
@@ -245,12 +245,12 @@ impl<'a> Checker<'a> {
                     ),
                 );
             }
-            if Role::of(name) == Role::Font0 && bytes.len() != FONT0_LEN {
+            if Role::of(name) == Role::Font0 && bytes.len() != BITMAP_FONT0_LEN {
                 self.warning(
                     Location::File(name.clone()),
                     format!(
                         "the display reads file 0 as font 0, but this is {} bytes, not the \
-                         {FONT0_LEN} of font 0",
+                         {BITMAP_FONT0_LEN} of font 0",
                         bytes.len()
                     ),
                 );
@@ -636,7 +636,7 @@ impl<'a> Checker<'a> {
             self.sized_font(at, font, width.into(), 2 * u16::from(width), chars);
             return;
         }
-        if !FONT0_WIDTHS.contains(&width) {
+        if !BITMAP_FONT0_WIDTHS.contains(&width) {
             self.error(
                 at.clone(),
                 format!("font_size {width} is not a width of font 0, {FONT0_RANGE}"),
@@ -743,7 +743,7 @@ impl<'a> Checker<'a> {
         let ascii = width / 2;
         if text.ascii_font != 0 {
             self.sized_font(at, text.ascii_font, ascii.into(), height, &[]);
-        } else if !FONT0_WIDTHS.contains(&ascii) {
+        } else if !BITMAP_FONT0_WIDTHS.contains(&ascii) {
             self.error(
                 at.clone(),
                 format!(
@@ -858,8 +858,8 @@ const FONT0_RANGE: fmt::FromFn<fn(&mut fmt::Formatter<'_>) -> fmt::Result> = fmt
     write!(
         f,
         "which has {} to {}",
-        FONT0_WIDTHS.start(),
-        FONT0_WIDTHS.end()
+        BITMAP_FONT0_WIDTHS.start(),
+        BITMAP_FONT0_WIDTHS.end()
     )
 });
 

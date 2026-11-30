@@ -7,11 +7,11 @@ use crate::error::{Error, Result};
 /// per pixel, for codes 0 on, one after the other with no header. The
 /// glyph of code *c* starts at *c* × `height` × ⌈`width`/8⌉ bytes.
 ///
-/// Displays read every font this way but one: data variables at *w* × 2*w*
-/// for font size *w*, one-byte and Unicode text at its font width × height,
-/// and the ASCII of two-byte text at half its font width. The exception is
-/// font 0, which data variables and the ASCII of two-byte text read by
-/// width; see [`Font0`](crate::Font0).
+/// Panels read a file this way wherever they don't read it as a font 0:
+/// data variables and data inputs at *s* × 2*s* for font size *s*, one-byte
+/// text whose ASCII font isn't a [`GrayFont0`](crate::GrayFont0) at its font
+/// width × height, and Unicode text by UTF-16 unit. A font whose glyphs are
+/// another size than the control asks for comes out garbled.
 ///
 /// A glyph's code is the code a text control reads: the byte of one-byte
 /// text, the UTF-16 unit of Unicode text, which for ASCII is the
