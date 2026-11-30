@@ -45,6 +45,13 @@ pub enum Error {
         #[source]
         source: degus_font::Error,
     },
+    /// A gray font file that doesn't read, though it starts as one does.
+    #[error("{name}: {source}")]
+    GrayFont {
+        name: String,
+        #[source]
+        source: degus_font::Error,
+    },
     #[error("{name:?} is not a file name for DWIN_SET: {reason}")]
     FileName { name: String, reason: &'static str },
     #[error("{first} and {second} are the same file to the display")]

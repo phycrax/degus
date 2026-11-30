@@ -56,7 +56,7 @@ impl Role {
             Role::Touch
         } else if lower.ends_with(".bin") && number == Some(DISPLAY_NUMBER) {
             Role::Display
-        } else if number == Some(0) && FONT_ENDINGS.iter().any(|end| lower.ends_with(end)) {
+        } else if number == Some(0) && has_font_ending(name) {
             Role::Font0
         } else if let (Some(number), Some(_)) = (library, font_size(name)) {
             Role::Font(number)
@@ -64,6 +64,17 @@ impl Role {
             Role::Other
         }
     }
+}
+
+/// Whether `name` ends as a font file does, ignoring case.
+pub(crate) fn has_font_ending(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    FONT_ENDINGS.iter().any(|end| lower.ends_with(end))
+}
+
+/// The name a set writes the gray font of file number `file` under.
+pub(crate) fn gray_font_name(file: u16) -> String {
+    format!("{file}_gray.bin")
 }
 
 /// The display reads any `T5LCFG*.CFG` as its configuration.

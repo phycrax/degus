@@ -4,10 +4,12 @@ use std::path::PathBuf;
 
 use degus_set::config::{Config, Lcd};
 use degus_set::controls::{
-    Area, DataInput, DataType, DataVar, Encoding, IconVar, KeyCode, KeyTarget, Keyboard, Point,
-    ProgressBar, TextVar, Touch, TouchAction, key,
+    Area, DataInput, DataType, DataVar, Encoding, GrayTextVar, IconVar, KeyCode, KeyTarget,
+    Keyboard, Point, ProgressBar, TextVar, Touch, TouchAction, key,
 };
-use degus_set::font::{Bitmap, BitmapFont, FONT0_LEN, Font0};
+use degus_set::font::{
+    Bitmap, BitmapFont, Depth, FONT0_LEN, Font0, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+};
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
 use degus_set::wae::{SampleFormat, Wae};
@@ -847,5 +849,185 @@ fn rejects_files_that_do_not_read() {
     assert_matches!(
         DwinSet::read(temp_dir("rejects_files_that_do_not_read"), device),
         Err(Error::Io { .. })
+    );
+}
+
+/// A 4x4 Unicode gray font with a '0'.
+fn gray_font() -> GrayFont {
+    let mut font = GrayFont::new(4, 4, GrayEncoding::Unicode, Depth::Four);
+    let zero = GrayGlyph::from_fn(3, 4, 4, |x, y| if x < 3 && y > 0 { 255 } else { 0 });
+    font.insert(u16::from(b'0'), GrayChar::Glyph(zero)).unwrap();
+    font.insert(u16::from(b' '), GrayChar::Space { width: 2 })
+        .unwrap();
+    font
+}
+
+fn gray_text(font: u16) -> GrayTextVar {
+    GrayTextVar {
+        vp: 0x2000,
+        area: Area::sized(10, 400, 300, 40),
+        font,
+        ..GrayTextVar::default()
+    }
+}
+
+#[test]
+fn reads_and_writes_gray_fonts() {
+    let mut set = panel();
+    set.gray_fonts.insert(24, gray_font());
+    set.controls.page_mut(0).display.push(gray_text(24).into());
+    assert_eq!(check(&set), Vec::<String>::new());
+
+    let files = set.to_files().unwrap();
+    let gray = files.iter().find(|f| f.name == "24_gray.bin").unwrap();
+    assert_eq!(gray.bytes, gray_font().to_bytes(24).unwrap());
+    let read = DwinSet::from_files(files, set.device).unwrap();
+    assert_eq!(read, set);
+
+    // DWIN's tools name gray fonts as they please, even as a bitmap font's
+    // name: the header says what the file is.
+    let device = Device::new(SCREEN);
+    for name in ["30_myfont.BIN", "30_16x16.bin"] {
+        let named = File::new(name, gray_font().to_bytes(30).unwrap());
+        let read = DwinSet::from_files([named], device).unwrap();
+        assert_eq!(read.gray_fonts.keys().collect::<Vec<_>>(), [&30], "{name}");
+        assert!(read.fonts.is_empty(), "{name}");
+        assert_eq!(read.to_files().unwrap()[2].name, "30_gray.bin");
+    }
+
+    // A WAE shares the magic, with version 3, and an unnumbered file is no
+    // font: both stay as they are.
+    let mut wae_like = gray_font().to_bytes(30).unwrap();
+    wae_like[12] = 3;
+    let others = [
+        File::new("31_sounds.bin", wae_like),
+        File::new("gray.bin", gray_font().to_bytes(0).unwrap()),
+    ];
+    let read = DwinSet::from_files(others, device).unwrap();
+    assert!(read.gray_fonts.is_empty());
+    assert_eq!(read.files.len(), 2);
+}
+
+#[test]
+fn rejects_gray_fonts_that_do_not_read() {
+    let device = Device::new(SCREEN);
+    let font = gray_font().to_bytes(24).unwrap();
+    let two = [
+        File::new("24_a.bin", font.clone()),
+        File::new("24_b.dzk", font.clone()),
+    ];
+    assert_matches!(
+        DwinSet::from_files(two, device),
+        Err(Error::Duplicate { first, second }) if first == "24_a.bin" && second == "24_b.dzk"
+    );
+    let mut damaged = font;
+    damaged[19] = 2;
+    assert_matches!(
+        DwinSet::from_files([File::new("24_a.bin", damaged)], device),
+        Err(Error::GrayFont { name, .. }) if name == "24_a.bin"
+    );
+}
+
+#[test]
+fn checks_the_fonts_of_gray_texts() {
+    let mut set = panel();
+    set.gray_fonts.insert(24, gray_font());
+    set.fonts.insert(30, BitmapFont::new(8, 16, 128));
+    set.files.insert("26_dwin_gray.bin".into(), vec![0; 10]);
+    let home = set.controls.page_mut(0);
+    home.display.push(gray_text(0).into());
+    home.display.push(gray_text(40).into());
+    home.display.push(gray_text(30).into());
+    home.display.push(gray_text(26).into());
+    home.display.push(gray_text(28).into());
+    home.display.push(
+        GrayTextVar {
+            scale: 2,
+            ..gray_text(24)
+        }
+        .into(),
+    );
+    // Only gray texts read gray fonts.
+    home.display.push(
+        DataVar {
+            position: Point::new(10, 10),
+            font: 24,
+            ..DataVar::default()
+        }
+        .into(),
+    );
+    home.display.push(
+        TextVar {
+            area: Area::sized(10, 300, 200, 40),
+            encoding: Encoding::Gbk,
+            ascii_font: 24,
+            font: 5,
+            font_width: 16,
+            font_height: 16,
+            ..TextVar::default()
+        }
+        .into(),
+    );
+
+    let diagnostics = check(&set);
+    let expected = [
+        "error: page 0, display control 1: font 0 is not a gray font",
+        "error: page 0, display control 2: font 40 is the ICL 40.icl, not a gray font",
+        "error: page 0, display control 3: font 30 is the bitmap font 30_8x16.bin, not a gray \
+         font",
+        "warning: page 0, display control 4: font 26 is 26_dwin_gray.bin, which is not a gray \
+         font degus can read",
+        "warning: page 0, display control 5: font 28 is not in the set: the display reads \
+         whatever its flash holds at file 28",
+        "warning: page 0, display control 6: scale 2 is below 4, a quarter of the font's size, \
+         the smallest DWIN's guide gives",
+        "error: page 0, display control 7: font 24 is the gray font 24_gray.bin, which only gray \
+         texts read",
+        "error: page 0, display control 8: font 24 is the gray font 24_gray.bin, which only gray \
+         texts read",
+    ];
+    for line in expected {
+        assert!(
+            diagnostics.contains(&line.to_owned()),
+            "{line}\n{diagnostics:#?}"
+        );
+    }
+
+    let mut too_large = panel();
+    too_large.controls.page_mut(0).display.push(
+        GrayTextVar {
+            scale: 200,
+            ..gray_text(0)
+        }
+        .into(),
+    );
+    let diagnostics = check(&too_large);
+    let line = "error: page 0, display control 1: scale 200 is over the 127 a gray text holds";
+    assert!(diagnostics.contains(&line.to_owned()), "{diagnostics:#?}");
+}
+
+#[test]
+fn gray_fonts_take_their_flash() {
+    // Even an empty gray font's index takes two file numbers, and file 0
+    // is font 0's.
+    let mut set = panel();
+    set.gray_fonts.insert(24, gray_font());
+    set.files.insert("25_data.bin".into(), vec![1]);
+    let diagnostics = check(&set);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0].starts_with("error: 25_data.bin: overlaps 24_gray.bin in flash"),
+        "{diagnostics:#?}"
+    );
+
+    let mut at_zero = panel();
+    at_zero.font0 = None;
+    at_zero.gray_fonts.insert(0, gray_font());
+    let line = "error: 0_gray.bin: file 0 is font 0's, which data variables read by width: give \
+                the font another number";
+    assert!(
+        check(&at_zero).contains(&line.to_owned()),
+        "{:#?}",
+        check(&at_zero)
     );
 }

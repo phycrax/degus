@@ -4,15 +4,15 @@ use std::path::Path;
 
 use degus_config::Config;
 use degus_controls::Controls;
-use degus_font::{BitmapFont, FONT0_LEN, Font0};
+use degus_font::{BitmapFont, FONT0_LEN, Font0, GRAY_MAGIC, GRAY_VERSION, GrayFont};
 use degus_icl::{Chip, Icl};
 use degus_wae::Wae;
 
 use crate::check::Diagnostic;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, Role, TOUCH_FILE, font_name, font_size, icl_name,
-    number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, Role, TOUCH_FILE, font_name, font_size,
+    gray_font_name, has_font_ending, icl_name, number, wae_name,
 };
 
 /// The folder the display downloads from the root of its SD card.
@@ -88,6 +88,9 @@ pub struct DwinSet {
     /// of one glyph size, which a control reads at its own glyph size. File
     /// 0 is font 0's.
     pub fonts: BTreeMap<u8, BitmapFont>,
+    /// Gray fonts by file number, written as `<n>_gray.bin`: the fonts
+    /// gray texts (display control 0x16) read, and no other control.
+    pub gray_fonts: BTreeMap<u16, GrayFont>,
     /// Icon libraries by file number, written as `<n>.icl`.
     pub icls: BTreeMap<u8, Icl>,
     /// Audio libraries by file number, written as `<n>.wae`.
@@ -115,6 +118,7 @@ impl DwinSet {
             controls: Controls::new(),
             font0: None,
             fonts: BTreeMap::new(),
+            gray_fonts: BTreeMap::new(),
             icls: BTreeMap::new(),
             waes: BTreeMap::new(),
             files: BTreeMap::new(),
@@ -159,6 +163,10 @@ impl DwinSet {
     /// - a numbered file named `<n>_<W>x<H>` with a font file's ending,
     ///   `.bin`, `.hzk` or `.dzk`, is the bitmap font of its number, with
     ///   glyphs of W × H, and is written back as `<n>_<W>x<H>.bin`;
+    /// - a numbered file with a font file's ending that starts as a gray
+    ///   font does, `DGUS_2` with version 1, is the gray font of its
+    ///   number, whatever the rest of its name, and is written back as
+    ///   `<n>_gray.bin`;
     /// - the other files go in [`DwinSet::files`].
     ///
     /// Names are matched ignoring case. Fails on two files with the same
@@ -184,8 +192,25 @@ impl DwinSet {
 
         let mut set = DwinSet::new(device);
         let (mut touch, mut display) = (None, None);
+        // The name of the gray font of each file number.
+        let mut gray_names: BTreeMap<u16, String> = BTreeMap::new();
         for (role, file) in files {
             match role {
+                Role::Font(_) | Role::Other if is_gray_font(&file) => {
+                    let number = file.number().expect("gray fonts are numbered");
+                    let font =
+                        GrayFont::from_bytes(&file.bytes).map_err(|source| Error::GrayFont {
+                            name: file.name.clone(),
+                            source,
+                        })?;
+                    if let Some(first) = gray_names.insert(number, file.name.clone()) {
+                        return Err(Error::Duplicate {
+                            first,
+                            second: file.name,
+                        });
+                    }
+                    set.gray_fonts.insert(number, font);
+                }
                 Role::Config => set.config = Some(Config::from_bytes(&file.bytes)?),
                 Role::Touch => touch = Some(file.bytes),
                 Role::Display => display = Some(file.bytes),
@@ -255,6 +280,14 @@ impl DwinSet {
             let name = font_name(file, font.width(), font.height());
             files.push(File::new(name, font.to_bytes()));
         }
+        for (&file, font) in &self.gray_fonts {
+            let name = gray_font_name(file);
+            let bytes = font.to_bytes(file).map_err(|source| Error::GrayFont {
+                name: name.clone(),
+                source,
+            })?;
+            files.push(File::new(name, bytes));
+        }
         for (&file, icl) in &self.icls {
             let bytes = icl
                 .to_bytes(file)
@@ -315,6 +348,16 @@ impl DwinSet {
             warnings: diagnostics,
         })
     }
+}
+
+/// Whether `file` is a gray font: numbered, ending as font files do, and
+/// starting as gray fonts do. WAE files share the magic, with another
+/// version.
+fn is_gray_font(file: &File) -> bool {
+    file.number().is_some()
+        && has_font_ending(&file.name)
+        && file.bytes.starts_with(&GRAY_MAGIC)
+        && file.bytes.get(12) == Some(&GRAY_VERSION)
 }
 
 /// Numbered files by number, then the others by name.

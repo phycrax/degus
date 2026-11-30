@@ -51,14 +51,16 @@ writes to an SD card and download it to the display.
 ## What degus does
 
 - A `DwinSet` holds everything in `DWIN_SET`: the configuration, the touch
-  and display controls of every page, the icon and audio libraries and the
-  bitmap fonts by file number, font 0, and any other files.
+  and display controls of every page, the icon and audio libraries, the
+  bitmap fonts and the gray fonts by file number, font 0, and any other
+  files.
 - `DwinSet::check` reports problems by location: controls off the screen,
   icons and libraries a control names but the set lacks, pages without
   a background, icons too large for the chip, files that run into each
   other in flash, font 0 sizes that controls ask for but font 0 lacks,
   fonts a control reads at another glyph size than theirs, text in font 0,
-  digits a font doesn't draw, and more.
+  digits a font doesn't draw, gray texts whose font is not a gray font,
+  and more.
 - `DwinSet::write` checks the set, refuses it on errors and writes the
   folder.
 - `DwinSet::read` reads a folder back, including one made by DWIN's tools.
@@ -69,14 +71,19 @@ The formats it writes, and reads back:
 - WAE audio libraries, from WAV, MP3, FLAC and Ogg Vorbis;
 - Touch (13) and Display (14) control files, with these controls for now:
   return key code, basic touch, data input, variable icon, data variable,
-  text display and progress bar. Other controls in files made by DWIN's
-  tools are kept as they are;
+  text display, DGUSII text and progress bar. Other controls in files made
+  by DWIN's tools are kept as they are;
 - panel configuration, `T5LCFG.CFG`;
 - bitmap fonts, 1 bit per pixel, drawn from a TrueType or OpenType font
   with hinting for 1-bit pixels: fonts of one glyph size, which controls
   read at their own glyph size, and font 0, the ASCII font in every size
   that data variables read by width. Text reads font 0 as one glyph size
-  too, so in font 0 it comes out garbled.
+  too, so in font 0 it comes out garbled;
+- gray fonts (`DGUS_2`), whose glyphs have 16 or 256 levels of coverage,
+  for DGUSII text controls, which draw them with smooth edges. They are
+  drawn from a TrueType or OpenType font into Unicode fonts; GB2312, GBK,
+  Shift JIS and one-byte gray fonts made by DWIN's tools are read and
+  written back.
 
 Other DGUS controls and the two-byte fonts (GB2312, GBK) are TODO, tokens
 are welcome.
@@ -91,7 +98,8 @@ check VPs and pixels. It draws icons from the set's ICLs, and characters
 from the set's fonts as a panel reads them: as glyphs of the control's
 size, except font 0 for numbers, which is read by width. Where a panel would
 draw garbage, such as text in font 0 or a font of another glyph size, it
-draws solid blocks, as erased flash would.
+draws solid blocks, as erased flash would. It does not draw DGUSII text
+yet.
 Where DWIN's guide leaves the display's behaviour open,
 `crates/sim/ASSUMPTIONS.md` lists what the simulator picks.
 
@@ -181,8 +189,8 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-wae` | WAE audio libraries. |
 | `degus-controls` | Touch (13) and display (14) control files. |
 | `degus-config` | `T5LCFG.CFG`. |
-| `degus-font` | Bitmap fonts: font 0 and fonts of one glyph size. |
-| `degus-glyph` | Draws TrueType and OpenType glyphs for bitmap fonts. |
+| `degus-font` | Bitmap fonts, font 0 and fonts of one glyph size, and gray fonts. |
+| `degus-glyph` | Draws TrueType and OpenType glyphs for bitmap and gray fonts. |
 | `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
 | `degus-serde` | VP values, with serde. `no_std`. |
 | `degus-codec` | UART frames, for either end of the link. `no_std`. |

@@ -2,15 +2,15 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use degus_controls::{
-    Area, DataInput, DataType, DataVar, Display, Encoding, IconVar, InputDataType, Keyboard,
-    MAX_DISPLAYS_PER_PAGE, MAX_PAGES, Point, TextVar, Touch, TouchAction, key,
+    Area, DataInput, DataType, DataVar, Display, Encoding, GrayTextVar, IconVar, InputDataType,
+    Keyboard, MAX_DISPLAYS_PER_PAGE, MAX_PAGES, MAX_SCALE, Point, TextVar, Touch, TouchAction, key,
 };
 use degus_font::{Bitmap, FONT0_LEN, FONT0_WIDTHS};
 use degus_icl::Icl;
 
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, Role, TOUCH_FILE, font_name, icl_name, is_config_file,
-    number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, Role, TOUCH_FILE, font_name, gray_font_name, icl_name,
+    is_config_file, number, wae_name,
 };
 use crate::set::{DwinSet, LayoutProblem, last_number, layout_problems};
 
@@ -20,6 +20,9 @@ const DEFAULT_BACKGROUND_ICL: u8 = 32;
 const INIT_FILE: u16 = 22;
 /// Most icon IDs listed in one "missing icons" message.
 const MISSING_SHOWN: usize = 8;
+/// The smallest scale of a gray text DWIN's guide gives, in sixteenths: a
+/// quarter of the font's size (§7.18.1).
+const MIN_SCALE: u8 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
@@ -53,6 +56,8 @@ pub enum Location {
     Wae(u8),
     /// The bitmap font of this file number.
     Font(u8),
+    /// The gray font of this file number.
+    GrayFont(u16),
     /// The configuration, `T5LCFG.CFG`.
     Config,
     /// A file of [`DwinSet::files`], or one the set writes.
@@ -72,6 +77,7 @@ impl fmt::Display for Location {
             Location::Icon { icl, id } => write!(f, "{}, icon {id}", icl_name(*icl)),
             Location::Wae(file) => write!(f, "{}", wae_name(*file)),
             Location::Font(file) => write!(f, "font {file}"),
+            Location::GrayFont(file) => write!(f, "{}", gray_font_name(*file)),
             Location::Config => f.write_str(CONFIG_FILE),
             Location::File(name) => f.write_str(name),
         }
@@ -201,6 +207,19 @@ impl<'a> Checker<'a> {
             }
             let name = font_name(file, font.width(), font.height());
             files.push((name, font.len() * font.glyph_len()));
+        }
+        for (&file, font) in &set.gray_fonts {
+            if file == 0 {
+                self.error(
+                    Location::GrayFont(0),
+                    "file 0 is font 0's, which data variables read by width: give the font \
+                     another number",
+                );
+            }
+            match font.to_bytes(file) {
+                Ok(bytes) => files.push((gray_font_name(file), bytes.len())),
+                Err(error) => self.error(Location::GrayFont(file), error.to_string()),
+            }
         }
         for (&file, icl) in &set.icls {
             match icl.to_bytes(file) {
@@ -498,6 +517,10 @@ impl<'a> Checker<'a> {
                 self.area(at, "area", text.area);
                 self.text_font(at, text);
             }
+            Display::GrayText(text) => {
+                self.area(at, "area", text.area);
+                self.gray_text(at, text);
+            }
             Display::Progress(bar) => {
                 if bar.val_min >= bar.val_max {
                     self.error(
@@ -640,7 +663,15 @@ impl<'a> Checker<'a> {
     fn sized_font(&mut self, at: &Location, font: u8, width: u16, height: u16, chars: &[u8]) {
         let set = self.set;
         let Some(found) = set.fonts.get(&font) else {
-            if set.icls.contains_key(&font) {
+            if set.gray_fonts.contains_key(&u16::from(font)) {
+                self.error(
+                    at.clone(),
+                    format!(
+                        "font {font} is the gray font {}, which only gray texts read",
+                        gray_font_name(font.into())
+                    ),
+                );
+            } else if set.icls.contains_key(&font) {
                 self.error(
                     at.clone(),
                     format!("font {font} is the ICL {}, not a font", icl_name(font)),
@@ -727,6 +758,62 @@ impl<'a> Checker<'a> {
                 format!(
                     "font is 0, but font 0 holds only ASCII: it has no {} characters",
                     encoding_name(text.encoding)
+                ),
+            );
+        }
+    }
+
+    /// Checks that a gray text's font is a gray font, and its scale one
+    /// DWIN's guide gives. The text is only known at run time, so its
+    /// characters are not checked.
+    fn gray_text(&mut self, at: &Location, text: &GrayTextVar) {
+        let set = self.set;
+        let font = text.font;
+        let byte = u8::try_from(font).ok();
+        if set.gray_fonts.contains_key(&font) {
+            // One of the set's gray fonts.
+        } else if font == 0 {
+            self.error(at.clone(), "font 0 is not a gray font");
+        } else if let Some(file) = byte.filter(|file| set.fonts.contains_key(file)) {
+            let bitmap = &set.fonts[&file];
+            self.error(
+                at.clone(),
+                format!(
+                    "font {font} is the bitmap font {}, not a gray font",
+                    font_name(file, bitmap.width(), bitmap.height())
+                ),
+            );
+        } else if let Some(file) = byte.filter(|file| set.icls.contains_key(file)) {
+            self.error(
+                at.clone(),
+                format!("font {font} is the ICL {}, not a gray font", icl_name(file)),
+            );
+        } else if let Some(file) = byte.filter(|file| set.waes.contains_key(file)) {
+            self.error(
+                at.clone(),
+                format!("font {font} is the WAE {}, not a gray font", wae_name(file)),
+            );
+        } else if let Some(name) = set.files.keys().find(|name| number(name) == Some(font)) {
+            self.warning(
+                at.clone(),
+                format!("font {font} is {name}, which is not a gray font degus can read"),
+            );
+        } else {
+            self.warning(
+                at.clone(),
+                format!(
+                    "font {font} is not in the set: the display reads whatever its flash holds \
+                     at file {font}"
+                ),
+            );
+        }
+        if text.scale < MIN_SCALE {
+            self.warning(
+                at.clone(),
+                format!(
+                    "scale {} is below {MIN_SCALE}, a quarter of the font's size, the smallest \
+                     DWIN's guide gives",
+                    text.scale
                 ),
             );
         }
@@ -838,6 +925,10 @@ fn controls_problem(error: degus_controls::Error) -> (Location, String) {
         E::Unit { page, index, unit } => (
             Location::Display { page, index },
             format!("unit {unit:?} must be ASCII and at most 11 bytes"),
+        ),
+        E::Scale { page, index, scale } => (
+            Location::Display { page, index },
+            format!("scale {scale} is over the {MAX_SCALE} a gray text holds"),
         ),
         E::TooManyDisplays { page, count } => (
             Location::Page(page),

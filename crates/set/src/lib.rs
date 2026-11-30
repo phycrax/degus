@@ -2,8 +2,8 @@
 //! card.
 //!
 //! A [`DwinSet`] holds everything in the folder: the configuration, the
-//! controls of every page, font 0 and the bitmap fonts, the icon and audio
-//! libraries and any other files.
+//! controls of every page, font 0, the bitmap and gray fonts, the icon and
+//! audio libraries and any other files.
 //! [`DwinSet::check`] reports problems, and [`DwinSet::write`] checks the
 //! set and writes the folder. [`DwinSet::read`] reads a folder back,
 //! including one made by DWIN's tools.
