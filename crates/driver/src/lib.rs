@@ -54,8 +54,6 @@
 
 mod route;
 
-use core::cell::Cell;
-
 use degus_codec::{Accumulator, Feed, Request, Response};
 pub use degus_codec::{Address, Crc, Space};
 use embassy_sync::blocking_mutex::Mutex;
@@ -135,7 +133,6 @@ enum Expect {
     Read { addr: Address, len: u8 },
 }
 
-#[derive(Clone, Copy)]
 struct State {
     /// The request in flight and its sequence number.
     pending: Option<(Expect, u8)>,
@@ -147,7 +144,7 @@ struct State {
 }
 
 struct Shared<M: RawMutex> {
-    state: Mutex<M, Cell<State>>,
+    state: Mutex<M, State>,
     /// `(seq, len)` of the answer the runner put in the reply buffer, `len`
     /// 0 for an acknowledgement.
     replied: Signal<M, (u8, usize)>,
@@ -156,23 +153,13 @@ struct Shared<M: RawMutex> {
 impl<M: RawMutex> Shared<M> {
     const fn new() -> Self {
         Self {
-            state: Mutex::new(Cell::new(State {
+            state: Mutex::new(State {
                 pending: None,
                 abandoned_read: None,
                 stopped: false,
-            })),
+            }),
             replied: Signal::new(),
         }
-    }
-
-    /// Runs `f` on the state under the lock.
-    fn with<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
-        self.state.lock(|cell| {
-            let mut state = cell.get();
-            let out = f(&mut state);
-            cell.set(state);
-            out
-        })
     }
 }
 
@@ -183,14 +170,14 @@ struct RunGuard<'d, M: RawMutex> {
 
 impl<'d, M: RawMutex> RunGuard<'d, M> {
     fn new(shared: &'d Shared<M>) -> Self {
-        shared.with(|s| s.stopped = false);
+        shared.state.lock(|s| s.stopped = false);
         Self { shared }
     }
 }
 
 impl<M: RawMutex> Drop for RunGuard<'_, M> {
     fn drop(&mut self) {
-        self.shared.with(|s| s.stopped = true);
+        self.shared.state.lock(|s| s.stopped = true);
     }
 }
 
@@ -202,14 +189,14 @@ struct PendingGuard<'d, M: RawMutex> {
 
 impl<'d, M: RawMutex> PendingGuard<'d, M> {
     fn new(shared: &'d Shared<M>, expect: Expect, seq: u8) -> Self {
-        shared.with(|s| s.pending = Some((expect, seq)));
+        shared.state.lock(|s| s.pending = Some((expect, seq)));
         Self { shared }
     }
 }
 
 impl<M: RawMutex> Drop for PendingGuard<'_, M> {
     fn drop(&mut self) {
-        self.shared.with(|s| {
+        self.shared.state.lock(|s| {
             if let Some((Expect::Read { addr, len }, _)) = s.pending.take() {
                 s.abandoned_read = Some((addr, len));
             }
@@ -331,7 +318,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
     /// Not generic, so every request shares one copy of it. Only encoding
     /// the request and decoding the answer depend on the value's type.
     async fn transfer(&mut self, expect: Expect, len: usize) -> Result<usize, Error> {
-        if self.shared.with(|s| s.stopped) {
+        if self.shared.state.lock(|s| s.stopped) {
             return Err(Error::NotRunning);
         }
 
@@ -503,11 +490,12 @@ async fn receive<M: RawMutex, R: Router + ?Sized>(
     content: &[u8],
     router: &mut R,
 ) {
+    let state = &shared.state;
     let (addr, len, data) = match Response::from_content(content) {
         Err(error) => return router.fault(Fault::Frame(error)),
         Ok(Response::Ack(space)) => {
             let expect = Expect::Ack(space);
-            return match shared.with(|s| s.pending.take_if(|(e, _)| *e == expect)) {
+            return match state.lock(|s| s.pending.take_if(|(e, _)| *e == expect)) {
                 Some((_, seq)) => shared.replied.signal((seq, 0)),
                 None => router.fault(Fault::UnmatchedAck(space)),
             };
@@ -518,13 +506,13 @@ async fn receive<M: RawMutex, R: Router + ?Sized>(
     let expect = Expect::Read { addr, len };
     // Are we waiting for it? Then the read decodes it, and says if it is
     // not as long as asked.
-    if let Some((_, seq)) = shared.with(|s| s.pending.take_if(|(e, _)| *e == expect)) {
+    if let Some((_, seq)) = state.lock(|s| s.pending.take_if(|(e, _)| *e == expect)) {
         reply_buf.lock().await[..data.len()].copy_from_slice(data);
         shared.replied.signal((seq, data.len()));
     }
     // Or the late reply to a read nobody waits for any more?
-    else if shared
-        .with(|s| s.abandoned_read.take_if(|r| *r == (addr, len)))
+    else if state
+        .lock(|s| s.abandoned_read.take_if(|r| *r == (addr, len)))
         .is_some()
     {
         router.fault(Fault::LateReply(addr, len));
