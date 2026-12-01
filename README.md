@@ -94,7 +94,7 @@ panel whose kernel reports DGUS 112 and OS 16; another kernel may differ.
 | File | `DGUS_2` version 2 | `DGUS_2` version 1 | no header | no header |
 | Pixels | 16 levels | 16 levels (256 draw nothing) | 1 bit | 1 bit |
 | Characters | printable ASCII | ASCII, GB2312, GBK, Shift JIS or Unicode | codes 0 to 127 | from code 0, in any encoding |
-| Sizes | any of 4 to 255, each stored | one, which DGUSII text scales | every width from 4 to 64 | one |
+| Sizes | any of 4 to 255, sharing glyphs or not | one, which DGUSII text scales | every width from 4 to 64 | one |
 | File number | any | any | 0 only | any |
 | Read by | numbers and ASCII text | DGUSII text only | numbers, and the ASCII of two-byte text | numbers and text, at one size; never as an ASCII font |
 | degus | draws, reads and writes | draws Unicode fonts, reads and writes | reads and writes | reads and writes |
@@ -118,6 +118,12 @@ data inputs:
   reads file 0 as a bitmap font 0, whatever its `ascii_font` names and
   whatever file 0 holds. `ascii_font` is 0 by default, so with a gray font
   0 at file 0, text draws its ASCII from it whatever its `font`.
+- Sizes of a gray font 0 can share glyphs: the file holds them once. The
+  gray font 0 panels come with names every size from 4 to 255 so, in 17
+  blocks of glyphs; degus reads it and writes it back byte for byte.
+  `GrayFont0::fill_sizes` does the same with the sizes a font has, at no
+  cost in flash: a size drawn with another's glyphs lands a little off,
+  but no size draws garbage.
 - A size a gray font 0 lacks draws garbage, and so does a bitmap font read
   at another size than its own. `DwinSet::check` reports both.
 - A code a gray font has no entry for draws nothing and takes no room. A
@@ -142,7 +148,7 @@ where bitmap font 0 always takes 2.9 MB.
 
 | Kind | Good | Bad |
 |---|---|---|
-| Gray font 0 | Smooth edges, in the controls most sets use: data variables, data inputs and text. Holds only the sizes a set uses. Works at any file number, so a set can have several, such as a bold one for headings. In cells of *s* × 2*s*, as degus draws them, aligned numbers and text land exactly. | ASCII only. Every size is stored, and a size it lacks draws garbage. Panels draw it at 16 levels: an 8-bit one comes out broken. `Font0_16.exe` makes cells wider than *s*, which push right-aligned numbers left and make centred text drift. |
+| Gray font 0 | Smooth edges, in the controls most sets use: data variables, data inputs and text. Holds only the sizes a set uses. Works at any file number, so a set can have several, such as a bold one for headings. In cells of *s* × 2*s*, as degus draws them, aligned numbers and text land exactly. | ASCII only. Every size is drawn on its own, and a size it lacks draws garbage, unless it shares another size's glyphs and lands a little off. Panels draw it at 16 levels: an 8-bit one comes out broken. `Font0_16.exe` makes cells wider than *s*, which push right-aligned numbers left and make centred text drift. |
 | Gray font | Smooth edges, and any character of the Basic Multilingual Plane: CJK, symbols, accents. Laid out by the glyphs' own widths, so alignment is always exact. `scale` draws it larger or smaller. | Only DGUSII text reads it, which needs kernel V45 or later, and only 4-bit, aligned left. A two-byte or Unicode index takes 320 KB before the first glyph. |
 | Bitmap font 0 | Every width from 4 to 64 in one file, in the fewest bytes a glyph. | Jagged. Always 2.9 MB, at file 0 only, and stops at width 64. One-byte text reads it garbled. degus doesn't draw it. |
 | Bitmap font | GB2312, GBK and Unicode text without DGUSII text. | Jagged. One size a file: a control that asks for another size reads garbage. Never the ASCII of two-byte text. degus doesn't draw it. |
