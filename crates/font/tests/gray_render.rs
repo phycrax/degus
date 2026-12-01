@@ -326,6 +326,7 @@ fn multi_size_gray_glyphs_are_centred_in_their_cells() {
     let options = MultiSizeGrayOptions {
         hinting: false,
         fit: vec!['0'],
+        ..MultiSizeGrayOptions::default()
     };
     let font = MultiSizeGrayFont::render(&face, [10], &options).unwrap();
     let ten = font.size(10).unwrap();
@@ -337,6 +338,49 @@ fn multi_size_gray_glyphs_are_centred_in_their_cells() {
         ten.glyph(u16::from(b'W')),
         Some(&gray_block(10, (10, 20), (0, 10), (2, 16)))
     );
+}
+
+#[test]
+fn proportional_multi_size_gray_glyphs_take_their_advance() {
+    // Fitted to '0' at size 10, the face is drawn at 20 px per em: '0'
+    // keeps the whole cell, '.' takes its 5 px advance, its ink at x 1 to 4
+    // in it, and 'W', 20 px by its advance, takes the cell, cut off at both
+    // edges.
+    let font = TestFont {
+        units_per_em: 1000,
+        ascent: 800,
+        descent: -200,
+        monospace: false,
+        glyphs: vec![
+            glyph('0', 500, vec![rect(100, 0, 400, 700)]),
+            glyph('.', 250, vec![rect(50, 0, 200, 150)]),
+            glyph('W', 1000, vec![rect(0, 0, 1000, 700)]),
+        ],
+    };
+    let face = Face::new(font.build()).unwrap();
+    let options = MultiSizeGrayOptions {
+        hinting: false,
+        fit: vec!['0'],
+        proportional: true,
+    };
+    let font = MultiSizeGrayFont::render(&face, [10], &options).unwrap();
+    let ten = font.size(10).unwrap();
+    let cell = (10, 20);
+    assert_eq!((ten.width(), ten.height()), cell);
+    assert_eq!(
+        ten.glyph(u16::from(b'0')),
+        Some(&gray_block(10, cell, (2, 8), (2, 16)))
+    );
+    assert_eq!(
+        ten.glyph(u16::from(b'.')),
+        Some(&gray_block(5, cell, (1, 4), (13, 16)))
+    );
+    assert_eq!(
+        ten.glyph(u16::from(b'W')),
+        Some(&gray_block(10, cell, (0, 10), (2, 16)))
+    );
+    // The space stays a cell wide, as panels draw it whatever its width.
+    assert_eq!(ten.get(0x20), Some(&GrayChar::Space { width: 10 }));
 }
 
 #[test]

@@ -209,6 +209,12 @@ pub struct MultiSizeGrayOptions {
     /// draws numbers larger, and cuts its wider characters, such as `W` and
     /// `m`, off at the cell's edges.
     pub fit: Vec<char>,
+    /// Makes each character outside [`fit`](Self::fit) only as wide as its
+    /// advance, for numbers with proportional spacing, which advance each
+    /// glyph by its width: a point or a sign then takes its own width, while
+    /// the fitted characters, such as the digits, keep the whole cell and
+    /// stay tabular. Otherwise every glyph is the whole cell wide.
+    pub proportional: bool,
 }
 
 impl Default for MultiSizeGrayOptions {
@@ -217,6 +223,7 @@ impl Default for MultiSizeGrayOptions {
         Self {
             hinting: true,
             fit: PRINTABLE.map(char::from).collect(),
+            proportional: false,
         }
     }
 }
@@ -231,7 +238,11 @@ impl MultiSizeGrayFont {
     ///   asks for size *s* with a font height of 2*s*.
     /// - Every glyph is the whole cell wide, its ink centred by its advance:
     ///   panels draw each glyph at the left of its cell. Proportional
-    ///   spacing then draws as cells do.
+    ///   spacing then draws as cells do. With
+    ///   [`MultiSizeGrayOptions::proportional`], a character the face isn't
+    ///   fitted with is only as wide as its advance, at most the cell, and
+    ///   proportional spacing draws it so. Right-aligned numbers still end
+    ///   at their field's end, but centred ones drift by what it saves.
     /// - The face is drawn as large as the widest advance of the characters
     ///   it is fitted with, [`MultiSizeGrayOptions::fit`], fits *s*, or its
     ///   line the cell's height, whichever comes first, the line in the
@@ -268,14 +279,19 @@ impl MultiSizeGrayFont {
 
             let mut sized = GrayFont::new(w, h, GrayEncoding::Ascii, Depth::Four);
             for code in PRINTABLE {
-                let Some(glyph) = scaler.render(char::from(code)).map_err(Error::GrayRender)?
-                else {
+                let ch = char::from(code);
+                let Some(glyph) = scaler.render(ch).map_err(Error::GrayRender)? else {
                     continue;
                 };
+                let width = if options.proportional && !options.fit.contains(&ch) {
+                    glyph.advance.round().clamp(1.0, f32::from(w)) as u8
+                } else {
+                    w
+                };
                 // The glyph's coverage box, in the cell.
-                let x0 = glyph.centred_left(w.into());
+                let x0 = glyph.centred_left(width.into());
                 let y0 = baseline - glyph.top;
-                let gray = GrayGlyph::from_fn(w, w, h, |x, y| {
+                let gray = GrayGlyph::from_fn(width, w, h, |x, y| {
                     let coverage = glyph.at(i32::from(x) - x0, i32::from(y) - y0);
                     quantize(coverage, Depth::Four)
                 });
