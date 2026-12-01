@@ -11,10 +11,10 @@ use degus_icl::Icl;
 
 use crate::file::{
     CHECK_FILE, CONFIG_FILE, DISPLAY_FILE, Role, TOUCH_FILE, icl_name, is_check_file,
-    is_config_file, number, wae_name,
+    is_config_file, is_lib, number, wae_name,
 };
 use crate::reads::FontRead;
-use crate::set::{DwinSet, Font, LayoutProblem, last_number, layout_problems};
+use crate::set::{DwinSet, Font, LAST_LIB_ID, LayoutProblem, last_number, layout_problems};
 
 /// The background ICL of a display whose configuration names no other.
 const DEFAULT_BACKGROUND_ICL: u8 = 32;
@@ -168,8 +168,8 @@ impl<'a> Checker<'a> {
         });
     }
 
-    /// Encodes each part, and checks the folder they make: names and
-    /// flash. Returns the file numbers in use.
+    /// Encodes each part, and checks the folder they make: names, flash
+    /// and NOR database. Returns the file numbers in use in the flash.
     fn files(&mut self) -> BTreeSet<u16> {
         let set = self.set;
         // Each file's name and length.
@@ -286,10 +286,21 @@ impl<'a> Checker<'a> {
                      ends in file number {}",
                     last_number(flash_mb)
                 ),
+                LayoutProblem::DatabaseOverlap(first) => format!(
+                    "overlaps {first} in the NOR database: a LIB file takes 4 KB per ID, so a \
+                     large one runs into the next IDs"
+                ),
+                LayoutProblem::PastDatabase { last } => format!(
+                    "ends in LIB ID {last}, past the NOR database, which ends in ID {LAST_LIB_ID}"
+                ),
             };
             self.error(Location::File(name), message);
         }
-        files.iter().filter_map(|(name, _)| number(name)).collect()
+        files
+            .iter()
+            .filter(|(name, _)| !is_lib(name))
+            .filter_map(|(name, _)| number(name))
+            .collect()
     }
 
     /// Checks what the configuration refers to. `numbers` are the file

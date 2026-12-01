@@ -61,10 +61,6 @@ pub enum Error {
          large file runs into the next numbers"
     )]
     FlashOverlap { first: String, second: String },
-    /// A file that [`CHECK_FILE`](crate::CHECK_FILE) cannot list, with
-    /// [`DwinSet::download_check`](crate::DwinSet::download_check) on.
-    #[error("{name} cannot be in the download check: {reason}")]
-    DownloadCheck { name: String, reason: &'static str },
     /// A file ends past the device's [`flash_mb`](crate::Device::flash_mb)
     /// megabytes of flash.
     #[error(
@@ -72,6 +68,23 @@ pub enum Error {
          number, from its own number on"
     )]
     PastFlash { name: String, flash_mb: u16 },
+    /// Two LIB files overlap in the NOR database of the display's chip,
+    /// where it stores them by ID instead of in the flash.
+    #[error(
+        "{first} and {second} overlap in the NOR database: a LIB file takes 4 KB per ID, so a \
+         large one runs into the next IDs"
+    )]
+    DatabaseOverlap { first: String, second: String },
+    /// A LIB file ends past the NOR database, which holds IDs 0 to 79.
+    #[error(
+        "{name} ends past the NOR database, which holds LIB IDs 0 to 79: a LIB file takes 4 KB \
+         per ID, from its own ID on"
+    )]
+    PastDatabase { name: String },
+    /// A file that [`CHECK_FILE`](crate::CHECK_FILE) cannot list, with
+    /// [`DwinSet::download_check`](crate::DwinSet::download_check) on.
+    #[error("{name} cannot be in the download check: {reason}")]
+    DownloadCheck { name: String, reason: &'static str },
 }
 
 impl fmt::Debug for Error {

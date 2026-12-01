@@ -11,7 +11,7 @@ use degus_config::Config;
 
 use crate::error::{Error, Result};
 use crate::file::{CHECK_FILE, File, is_check_file, number};
-use crate::set::SLOT_SIZE;
+use crate::set::{LIB_SIZE, SLOT_SIZE};
 
 /// The byte files are padded with, as erased flash reads.
 pub(crate) const PADDING: u8 = 0xFF;
@@ -32,8 +32,6 @@ const MAX_SLOT_ENTRIES: usize = 128;
 const CODE_UNIT: usize = 64 * 1024;
 /// DWIN OS code.
 const DWIN_OS_UNIT: usize = 32 * 1024;
-/// A file of the NOR database.
-const LIB_UNIT: usize = 4 * 1024;
 /// File numbers from here on are in an added SPI NAND flash, whose units
 /// are 8 MB.
 const FIRST_NAND: u16 = 192;
@@ -75,7 +73,7 @@ impl Area {
     fn unit(self) -> usize {
         match self {
             Area::Code(unit) => unit,
-            Area::Lib(_) => LIB_UNIT,
+            Area::Lib(_) => LIB_SIZE as usize,
             Area::Slot(_) => SLOT_SIZE as usize,
         }
     }

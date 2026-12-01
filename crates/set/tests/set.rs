@@ -421,6 +421,67 @@ fn checks_files_against_the_end_of_flash() {
 }
 
 #[test]
+fn lib_files_take_4_kb_per_id_in_the_nor_database() {
+    // Not in the flash, where font 0 takes files 0 to 11.
+    let mut set = panel();
+    set.files.insert("1_records.lib".into(), vec![0; 4096]);
+    set.files.insert("2_more.LIB".into(), vec![0; 10]);
+    assert_eq!(check(&set), Vec::<String>::new());
+    set.to_files().unwrap();
+
+    let mut set = panel();
+    set.files.insert("5_big.lib".into(), vec![0; 4097]);
+    set.files.insert("6_next.lib".into(), vec![0; 10]);
+    assert_eq!(
+        check(&set),
+        [
+            "error: 6_next.lib: overlaps 5_big.lib in the NOR database: a LIB file takes 4 KB \
+             per ID, so a large one runs into the next IDs"
+        ]
+    );
+    assert_matches!(
+        set.to_files(),
+        Err(Error::DatabaseOverlap { first, second })
+            if first == "5_big.lib" && second == "6_next.lib"
+    );
+
+    // The database holds IDs 0 to 79, whatever the device's flash.
+    let mut set = panel();
+    set.device.flash_mb = Some(64);
+    set.files.insert("79_last.lib".into(), vec![0; 4096]);
+    assert_eq!(check(&set), Vec::<String>::new());
+    set.files.insert("79_last.lib".into(), vec![0; 4097]);
+    set.files.insert("90_far.lib".into(), vec![1]);
+    assert_eq!(
+        check(&set),
+        [
+            "error: 79_last.lib: ends in LIB ID 80, past the NOR database, which ends in ID 79",
+            "error: 90_far.lib: ends in LIB ID 90, past the NOR database, which ends in ID 79",
+        ]
+    );
+    assert_matches!(
+        set.to_files(),
+        Err(Error::PastDatabase { name }) if name == "79_last.lib"
+    );
+}
+
+#[test]
+fn a_lib_file_is_not_the_file_of_its_number() {
+    let mut set = panel();
+    set.config.as_mut().unwrap().load_22 = true;
+    set.files.insert("22.lib".into(), vec![1]);
+    assert_eq!(
+        check(&set),
+        [
+            "warning: T5LCFG.CFG: load_22 is on, but the set has no file 22; the display loads \
+             the file 22 it holds"
+        ]
+    );
+    set.files.insert("22_init.bin".into(), vec![1]);
+    assert_eq!(check(&set), Vec::<String>::new());
+}
+
+#[test]
 fn reports_what_the_configuration_names_that_the_set_lacks() {
     let mut set = panel();
     set.config = Some(Config {

@@ -13,8 +13,8 @@ use crate::download_check;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
     CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, font_name, font_size, gray_font_name,
-    has_font_ending, icl_name, multi_size_bitmap_font_name, multi_size_gray_font_name, number,
-    wae_name,
+    has_font_ending, icl_name, is_lib, multi_size_bitmap_font_name, multi_size_gray_font_name,
+    number, wae_name,
 };
 
 /// The folder the display downloads from the root of its SD card.
@@ -22,6 +22,14 @@ pub const FOLDER: &str = "DWIN_SET";
 
 /// Flash bytes per file number: the display stores file N at N × 256 KB.
 pub const SLOT_SIZE: u32 = 256 * 1024;
+
+/// Bytes per LIB ID: the display stores `N.lib` at N × 4 KB in the NOR
+/// database of its chip, apart from the flash that holds the numbered
+/// files.
+pub(crate) const LIB_SIZE: u32 = 4 * 1024;
+
+/// The NOR database holds LIB IDs 0 to 79.
+const LIB_IDS: u64 = 80;
 
 /// Bytes per megabyte, the unit of [`Device::flash_mb`].
 const MB: u64 = 1024 * 1024;
@@ -361,9 +369,9 @@ impl DwinSet {
     /// checks are padded, and [`CHECK_FILE`](crate::CHECK_FILE) is added.
     ///
     /// Fails on a part that cannot be encoded, a bad or repeated file name,
-    /// files that overlap in flash, a file past the end of the device's
-    /// [flash](Device::flash_mb), and a file the download check cannot
-    /// list. Unlike [`DwinSet::write`], it does not run [`DwinSet::check`].
+    /// files that overlap in flash or in the NOR database, a file past the
+    /// end of the device's [flash](Device::flash_mb) or of the database, and
+    /// a file the download check cannot list. Unlike [`DwinSet::write`], it does not run [`DwinSet::check`].
     pub fn to_files(&self) -> Result<Vec<File>> {
         let mut files = Vec::new();
         if let Some(config) = &self.config {
@@ -407,6 +415,11 @@ impl DwinSet {
                     second: name,
                 },
                 LayoutProblem::PastFlash { flash_mb, .. } => Error::PastFlash { name, flash_mb },
+                LayoutProblem::DatabaseOverlap(first) => Error::DatabaseOverlap {
+                    first,
+                    second: name,
+                },
+                LayoutProblem::PastDatabase { .. } => Error::PastDatabase { name },
             });
         }
         sort(&mut files);
@@ -519,6 +532,19 @@ pub(crate) enum LayoutProblem {
     /// The file ends past the end of the device's `flash_mb` megabytes, in
     /// file number `last`.
     PastFlash { flash_mb: u16, last: u64 },
+    /// The LIB file starts in the NOR database this earlier one takes.
+    DatabaseOverlap(String),
+    /// The LIB file ends past the NOR database, in ID `last`.
+    PastDatabase { last: u64 },
+}
+
+/// Where the display stores a numbered file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Space {
+    /// The flash, 256 KB per file number.
+    Flash,
+    /// The NOR database of the chip, 4 KB per LIB ID.
+    Database,
 }
 
 /// The problems of each file, given by name and length, in the order the
@@ -539,36 +565,60 @@ pub(crate) fn layout_problems<'a>(
         }
     }
 
-    // Each numbered file's flash, by start, files with the same start in
-    // the order they came; the file reaching furthest so far is the one a
-    // later start runs into.
-    let mut ranges: Vec<(u64, u64, &str)> = files
+    // Each numbered file's flash, or a LIB file's database, by start, files
+    // with the same start in the order they came; the file reaching
+    // furthest so far in a space is the one a later start runs into.
+    let mut ranges: Vec<(Space, u64, u64, &str)> = files
         .iter()
         .filter_map(|&(name, len)| {
-            let start = u64::from(number(name)?) * u64::from(SLOT_SIZE);
-            Some((start, start + (len as u64).max(1), name))
+            let (space, unit) = if is_lib(name) {
+                (Space::Database, LIB_SIZE)
+            } else {
+                (Space::Flash, SLOT_SIZE)
+            };
+            let start = u64::from(number(name)?) * u64::from(unit);
+            Some((space, start, start + (len as u64).max(1), name))
         })
         .collect();
-    ranges.sort_by_key(|&(start, _, _)| start);
-    let mut furthest: Option<(u64, &str)> = None;
-    for (start, end, name) in ranges {
-        if let Some((reach, first)) = furthest
+    ranges.sort_by_key(|&(space, start, _, _)| (space, start));
+    let mut furthest: Option<(Space, u64, &str)> = None;
+    for (space, start, end, name) in ranges {
+        if let Some((before, reach, first)) = furthest
+            && before == space
             && start < reach
         {
-            problems.push((name.to_owned(), LayoutProblem::Overlap(first.to_owned())));
+            let first = first.to_owned();
+            let problem = match space {
+                Space::Flash => LayoutProblem::Overlap(first),
+                Space::Database => LayoutProblem::DatabaseOverlap(first),
+            };
+            problems.push((name.to_owned(), problem));
         }
-        if furthest.is_none_or(|(reach, _)| end > reach) {
-            furthest = Some((end, name));
+        if furthest.is_none_or(|(before, reach, _)| before != space || end > reach) {
+            furthest = Some((space, end, name));
         }
-        if let Some(flash_mb) = flash_mb
-            && end > u64::from(flash_mb) * MB
-        {
-            let last = (end - 1) / u64::from(SLOT_SIZE);
-            problems.push((name.to_owned(), LayoutProblem::PastFlash { flash_mb, last }));
+        match space {
+            Space::Flash => {
+                if let Some(flash_mb) = flash_mb
+                    && end > u64::from(flash_mb) * MB
+                {
+                    let last = (end - 1) / u64::from(SLOT_SIZE);
+                    problems.push((name.to_owned(), LayoutProblem::PastFlash { flash_mb, last }));
+                }
+            }
+            Space::Database => {
+                if end > LIB_IDS * u64::from(LIB_SIZE) {
+                    let last = (end - 1) / u64::from(LIB_SIZE);
+                    problems.push((name.to_owned(), LayoutProblem::PastDatabase { last }));
+                }
+            }
         }
     }
     problems
 }
+
+/// The last LIB ID of the NOR database.
+pub(crate) const LAST_LIB_ID: u64 = LIB_IDS - 1;
 
 /// The last file number in `flash_mb` megabytes of flash.
 pub(crate) fn last_number(flash_mb: u16) -> u64 {

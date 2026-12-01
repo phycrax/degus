@@ -104,6 +104,13 @@ pub(crate) fn is_config_file(name: &str) -> bool {
     name.starts_with("T5LCFG") && name.ends_with(".CFG")
 }
 
+/// Whether the file named `name` is a LIB file, ignoring case: the
+/// display stores a numbered one in the NOR database of its chip, by ID,
+/// not in the flash.
+pub(crate) fn is_lib(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".lib")
+}
+
 /// The display reads any `T5*.CRC` as its download check.
 pub(crate) fn is_check_file(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
