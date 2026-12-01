@@ -118,6 +118,10 @@ impl Icl {
     }
 
     /// Reads an ICL file. Encrypted ICLs are not supported.
+    ///
+    /// The file ends where its length field says. Bytes past that are
+    /// padding, such as the `0xFF` that fills a file's flash for the
+    /// display's download check.
     pub fn from_bytes(bytes: &[u8]) -> Result<Icl> {
         if bytes.len() < HEADER_LEN || bytes[..6] != MAGIC {
             return Err(Error::NotIcl);
@@ -128,9 +132,14 @@ impl Icl {
         if bytes[15] != 0 {
             return Err(Error::Encrypted(bytes[15]));
         }
-        if be32(bytes, 8) as usize != bytes.len() - CRC_START {
-            return Err(Error::Damaged("its length field does not match its length"));
+        let end = (be32(bytes, 8) as usize).saturating_add(CRC_START);
+        if end > bytes.len() {
+            return Err(Error::Damaged("its length field runs past its end"));
         }
+        if end < HEADER_LEN {
+            return Err(Error::Damaged("its length field ends it inside its header"));
+        }
+        let bytes = &bytes[..end];
         // The CRC isn't checked: DWIN's factory demo set ships an ICL whose
         // CRC is FFFF, never computed, and panels ignore a gray font's CRC.
         // Bytes 13 and 14 hold the highest icon ID as AllTool writes them,

@@ -337,6 +337,20 @@ fn rejects_what_it_cannot_read() {
         Icl::from_bytes(&bytes[..bytes.len() - 4]),
         Err(Error::Damaged(_))
     );
+    let mut inside_header = bytes.clone();
+    inside_header[8..12].copy_from_slice(&0u32.to_be_bytes());
+    assert_matches!(Icl::from_bytes(&inside_header), Err(Error::Damaged(_)));
+}
+
+#[test]
+fn reads_icls_padded_past_their_length() {
+    let mut builder = IclBuilder::new(IclOptions::default());
+    builder.insert(1, IconSource::Image(gradient(8, 8)));
+    builder.insert(4, IconSource::Image(gradient(16, 8)));
+    let icl = builder.build().unwrap();
+    let mut bytes = icl.to_bytes(32).unwrap();
+    bytes.resize(256 * 1024, 0xFF);
+    assert_eq!(Icl::from_bytes(&bytes).unwrap(), icl);
 }
 
 #[test]
