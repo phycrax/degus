@@ -49,6 +49,13 @@ impl LineMetrics {
     pub fn height(&self) -> f32 {
         self.ascent + self.descent
     }
+
+    /// The baseline in a cell `height` rows high with the line in its
+    /// middle: the rows from the cell's top down to the baseline, which
+    /// runs under row `baseline - 1`.
+    pub fn baseline(&self, height: i32) -> i32 {
+        (height - self.height().round() as i32) / 2 + self.ascent.round() as i32
+    }
 }
 
 impl fmt::Debug for Face {
@@ -121,6 +128,30 @@ impl Face {
         let id = glyph_id(&font.charmap(), ch)?;
         font.glyph_metrics(Size::new(px), LocationRef::default())
             .advance_width(id)
+    }
+
+    /// The pixels per em at which the widest advance of `chars` fills
+    /// `width` pixels, or the line fills `height`, whichever comes first:
+    /// the largest size that fits cells of `width` × `height`. `width` when
+    /// neither has a size, as when the font lacks every one of `chars`.
+    pub fn fit(&self, chars: &[char], width: f32, height: f32) -> f32 {
+        let advance = chars
+            .iter()
+            .filter_map(|&ch| self.advance(ch, 1.0))
+            .fold(0.0, f32::max);
+        let line = self.metrics(1.0).height();
+        let by_width = if advance > 0.0 {
+            width / advance
+        } else {
+            f32::INFINITY
+        };
+        let by_height = if line > 0.0 {
+            height / line
+        } else {
+            f32::INFINITY
+        };
+        let size = by_width.min(by_height);
+        if size.is_finite() { size } else { width }
     }
 
     /// Draws glyphs at `px` pixels per em.

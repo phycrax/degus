@@ -29,6 +29,12 @@ impl Glyph {
         }
         self.coverage[(y * self.width + x) as usize]
     }
+
+    /// The column of the coverage's left edge in a cell `width` pixels
+    /// wide, when the glyph's advance is centred in it.
+    pub fn centred_left(&self, width: f32) -> i32 {
+        ((width - self.advance) / 2.0).round() as i32 + self.left
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

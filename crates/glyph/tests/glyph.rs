@@ -133,6 +133,46 @@ fn metrics_scale_with_the_size() {
 }
 
 #[test]
+fn faces_fit_cells_by_advance_or_line() {
+    let face = face();
+    // skrifa scales in fixed point, so allow for rounding.
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-2;
+    // A 0.6 em advance fills 12 px at 20 px per em, before the line fills
+    // 40 rows.
+    assert!(near(face.fit(&['A', 'H'], 12.0, 40.0), 20.0));
+    // The 1 em line fills 16 rows at 16 px per em, before the advance
+    // fills 12 px.
+    assert!(near(face.fit(&['A'], 12.0, 16.0), 16.0));
+    // Without characters the font has, only the line counts.
+    assert!(near(face.fit(&['Z'], 12.0, 16.0), 16.0));
+    assert!(near(face.fit(&[], 12.0, 16.0), 16.0));
+}
+
+#[test]
+fn baselines_put_the_line_in_the_middle_of_a_cell() {
+    // The line is 10 px at 10 px per em, 8 of them above the baseline.
+    let m = face().metrics(10.0);
+    assert_eq!(m.baseline(10), 8);
+    assert_eq!(m.baseline(20), 13);
+    assert_eq!(m.baseline(11), 8);
+}
+
+#[test]
+fn glyphs_centre_their_advance_in_a_cell() {
+    // 'A' advances 6 px from its pen and its coverage starts 1 px in.
+    let face = face();
+    let a = face
+        .scaler(10.0, Hinting::None)
+        .unwrap()
+        .render('A')
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.centred_left(6.0), 1);
+    assert_eq!(a.centred_left(10.0), 3);
+    assert_eq!(a.centred_left(4.0), 0);
+}
+
+#[test]
 fn hinted_glyphs_draw() {
     let face = face();
     for hinting in [Hinting::Mono, Hinting::Smooth] {

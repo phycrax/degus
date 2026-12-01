@@ -86,8 +86,7 @@ impl GrayFont {
         // rounding the line up.
         let line_px = (line.height() - 1.0 / 64.0).ceil().max(0.0) as u32;
         let height = options.height.map_or(line_px, u32::from);
-        let baseline =
-            (height as i32 - line.height().round() as i32) / 2 + line.ascent.round() as i32;
+        let baseline = line.baseline(height as i32);
         let depth = options.depth;
 
         let mut chars: Vec<char> = chars
@@ -218,11 +217,9 @@ impl MultiSizeGrayFont {
             }
             let w = size;
             let h = u8::try_from(2 * u16::from(size)).unwrap_or(u8::MAX);
-            let px = fit(face, &printable, w.into(), h.into());
+            let px = face.fit(&printable, w.into(), h.into());
             let scaler = face.scaler(px, hinting).map_err(Error::GrayRender)?;
-            let line = face.metrics(px);
-            let baseline =
-                (i32::from(h) - line.height().round() as i32) / 2 + line.ascent.round() as i32;
+            let baseline = face.metrics(px).baseline(h.into());
 
             let mut sized = GrayFont::new(w, h, GrayEncoding::Ascii, Depth::Four);
             for code in PRINTABLE {
@@ -231,7 +228,7 @@ impl MultiSizeGrayFont {
                     continue;
                 };
                 // The glyph's coverage box, in the cell.
-                let x0 = ((f32::from(w) - glyph.advance) / 2.0).round() as i32 + glyph.left;
+                let x0 = glyph.centred_left(w.into());
                 let y0 = baseline - glyph.top;
                 let gray = GrayGlyph::from_fn(w, w, h, |x, y| {
                     let coverage = glyph.at(i32::from(x) - x0, i32::from(y) - y0);
@@ -254,28 +251,6 @@ impl MultiSizeGrayFont {
         }
         Ok(font)
     }
-}
-
-/// The em size, in pixels, at which the widest advance of `chars` fills
-/// `width`, or `face`'s line fills `height`, whichever comes first.
-fn fit(face: &Face, chars: &[char], width: f32, height: f32) -> f32 {
-    let advance = chars
-        .iter()
-        .filter_map(|&ch| face.advance(ch, 1.0))
-        .fold(0.0, f32::max);
-    let line = face.metrics(1.0).height();
-    let by_width = if advance > 0.0 {
-        width / advance
-    } else {
-        f32::INFINITY
-    };
-    let by_height = if line > 0.0 {
-        height / line
-    } else {
-        f32::INFINITY
-    };
-    let size = by_width.min(by_height);
-    if size.is_finite() { size } else { width }
 }
 
 /// The coverage a pixel keeps at `depth`: 4-bit glyphs keep the high
