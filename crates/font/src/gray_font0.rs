@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use crate::error::{Error, Result};
 use crate::gray::{
@@ -35,27 +36,44 @@ const FOUR_BITS: u8 = 0;
 /// width are not stored. The file has no glyph alignment: its sizes read
 /// back left aligned.
 ///
+/// Sizes can share a block: their table entries point at the same one, and
+/// they draw the same glyphs. The font 0 panels come with names every size
+/// from 4 to 255 so, in 17 blocks; [`GrayFont0::share`] and
+/// [`GrayFont0::fill_sizes`] make such sizes, and the file holds each block
+/// once.
+///
 /// Panels read it at any file number, by size: data variables and data
 /// inputs at their font size, one-byte text whose ASCII font it is at half
 /// the font height, and the ASCII of two-byte text. Text with any other
 /// encoding, and gray texts, can't read it. A size the font lacks draws
 /// garbage. Panels lay characters out by the size the control asks for, so
 /// size *s* places exactly with cells of *s* × 2*s*, as
-/// [`GrayFont0::render`] draws them.
+/// [`GrayFont0::render`] draws them, and a size drawn with another's glyphs
+/// lands a little off.
 ///
 /// `Font0_16.exe` also writes 8-bit gray fonts 0, but panels draw their
 /// pixels as if they were 4-bit, broken, so a gray font 0 here is always
 /// 4-bit.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct GrayFont0 {
-    sizes: BTreeMap<u8, GrayFont>,
+    /// Sizes that share a block share its font.
+    sizes: BTreeMap<u8, Arc<GrayFont>>,
 }
 
-/// `GrayFont0 { sizes [8, 16] }`: the full font is too big to print.
+/// `GrayFont0 { sizes [8, 16] }`, and `GrayFont0 { sizes [8, 16], 10
+/// sharing }` when 10 more sizes share their glyphs: the full font is too
+/// big to print.
 impl fmt::Debug for GrayFont0 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sizes: Vec<u8> = self.sizes.keys().copied().collect();
-        write!(f, "GrayFont0 {{ sizes {sizes:?} }}")
+        let (shared, own): (Vec<u8>, Vec<u8>) = self
+            .sizes
+            .keys()
+            .partition(|&&size| self.shares(size).is_some());
+        write!(f, "GrayFont0 {{ sizes {own:?}")?;
+        if !shared.is_empty() {
+            write!(f, ", {} sharing", shared.len())?;
+        }
+        write!(f, " }}")
     }
 }
 
@@ -67,12 +85,33 @@ impl GrayFont0 {
 
     /// The font of `size`. `None` when the font 0 lacks it.
     pub fn size(&self, size: u8) -> Option<&GrayFont> {
-        self.sizes.get(&size)
+        self.sizes.get(&size).map(Arc::as_ref)
     }
 
-    /// Every size with its font, by size.
+    /// Every size with its font, by size, those that share a block
+    /// included.
     pub fn sizes(&self) -> impl Iterator<Item = (u8, &GrayFont)> {
-        self.sizes.iter().map(|(&size, font)| (size, font))
+        self.sizes.iter().map(|(&size, font)| (size, font.as_ref()))
+    }
+
+    /// The size whose glyphs `size` draws, sharing its block, when that is
+    /// another size: the one of the sizes sharing it whose cells are twice
+    /// it high, which the glyphs were drawn for, or else the smallest. In a
+    /// font whose sizes 4 to 7 share a block of 6 × 12 cells, 6 for 4, 5
+    /// and 7, and `None` for 6 itself, and for a size the font lacks.
+    pub fn shares(&self, size: u8) -> Option<u8> {
+        let font = self.sizes.get(&size)?;
+        let sharing = || {
+            self.sizes
+                .iter()
+                .filter(|(_, other)| Arc::ptr_eq(other, font))
+                .map(|(&shared, _)| shared)
+        };
+        let drawn_for = |shared: u8| u16::from(font.height()) == 2 * u16::from(shared);
+        let own = sharing()
+            .find(|&shared| drawn_for(shared))
+            .or_else(|| sharing().next())?;
+        (own != size).then_some(own)
     }
 
     /// Sets the font of `size`, returning the one it replaces. Fails on a
@@ -93,15 +132,56 @@ impl GrayFont0 {
                 reason: "its font is not 4-bit, as panels draw a gray font 0",
             });
         }
-        Ok(self.sizes.insert(size, font))
+        Ok(self
+            .sizes
+            .insert(size, Arc::new(font))
+            .map(Arc::unwrap_or_clone))
     }
 
+    /// Makes `size` draw the glyphs of size `with`, sharing its block,
+    /// returning the font `size` had. Fails on a size outside 4 to 255, and
+    /// when the font 0 lacks `with`.
+    pub fn share(&mut self, size: u8, with: u8) -> Result<Option<GrayFont>> {
+        if !GRAY_FONT0_SIZES.contains(&size) {
+            return Err(Error::GrayFont0Size(size));
+        }
+        let font = self
+            .sizes
+            .get(&with)
+            .cloned()
+            .ok_or(Error::GrayFont0Lacks(with))?;
+        Ok(self.sizes.insert(size, font).map(Arc::unwrap_or_clone))
+    }
+
+    /// Gives every size from 4 to 255 that the font 0 lacks the glyphs of
+    /// the nearest smaller size it has, or of its smallest size below that,
+    /// as the font 0 panels come with does. Then no size draws garbage,
+    /// though one drawn with another's glyphs lands a little off. It costs
+    /// no flash: the header holds an entry for every size anyway.
+    pub fn fill_sizes(&mut self) {
+        let Some(&smallest) = self.sizes.keys().next() else {
+            return;
+        };
+        let mut nearest = smallest;
+        for size in GRAY_FONT0_SIZES {
+            if self.sizes.contains_key(&size) {
+                nearest = size;
+            } else {
+                let font = Arc::clone(&self.sizes[&nearest]);
+                self.sizes.insert(size, font);
+            }
+        }
+    }
+
+    /// Takes size `size` out, its glyphs staying with any size that shares
+    /// them.
     pub fn remove(&mut self, size: u8) -> Option<GrayFont> {
-        self.sizes.remove(&size)
+        self.sizes.remove(&size).map(Arc::unwrap_or_clone)
     }
 
     /// Reads a 4-bit gray font 0, as `Font0_16.exe` writes it: with its
-    /// CRC, and its length less 8.
+    /// CRC, and its length less 8. Sizes whose entries point at the same
+    /// block share it.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() <= 12 || bytes[..6] != GRAY_MAGIC {
             return Err(Error::NotGray);
@@ -125,6 +205,7 @@ impl GrayFont0 {
         }
 
         let mut font = GrayFont0::new();
+        let mut blocks: BTreeMap<(usize, u8, u8), Arc<GrayFont>> = BTreeMap::new();
         for size in GRAY_FONT0_SIZES {
             let at = usize::from(size) * SIZE_ENTRY_LEN;
             let [mark, width, height, one, a, b, c, d]: [u8; SIZE_ENTRY_LEN] = bytes
@@ -138,6 +219,10 @@ impl GrayFont0 {
                 return Err(Error::GrayDamaged("a size's table entry is not one"));
             }
             let start = u32::from_be_bytes([a, b, c, d]) as usize;
+            if let Some(block) = blocks.get(&(start, width, height)) {
+                font.sizes.insert(size, Arc::clone(block));
+                continue;
+            }
             let index = bytes
                 .get(start..start + ENTRY_LEN * CODES)
                 .ok_or(Error::GrayDamaged("a size's index runs past its end"))?;
@@ -162,6 +247,8 @@ impl GrayFont0 {
                     .insert(code, char)
                     .expect("an ASCII code, and a glyph of the size's cell");
             }
+            let sized = Arc::new(sized);
+            blocks.insert((start, width, height), Arc::clone(&sized));
             font.sizes.insert(size, sized);
         }
         if font.sizes.len() != usize::from(bytes[13]) {
@@ -174,7 +261,8 @@ impl GrayFont0 {
 
     /// Writes the gray font 0 for file number `file`, as `Font0_16.exe`
     /// does: the header and its table, then each size's index and glyphs, by
-    /// size, the glyphs by code, each padded to an even length.
+    /// size, the glyphs by code, each padded to an even length. Sizes that
+    /// share a block, or hold the same glyphs, point at one block.
     ///
     /// The display stores file `file` at `file` × 256 KB in flash. A glyph
     /// must not cross a multiple of 16 MB there, so a glyph that would is
@@ -186,9 +274,20 @@ impl GrayFont0 {
         bytes[13] = u8::try_from(self.sizes.len()).expect("at most 252 sizes");
         bytes[14] = FOUR_BITS;
         let base = u64::from(file) * SLOT_SIZE;
+        let mut written: Vec<(&Arc<GrayFont>, u32)> = Vec::new();
         for (&size, font) in &self.sizes {
-            let start = bytes.len();
-            let [a, b, c, d] = glyph_address(start)?.to_be_bytes();
+            let same =
+                |(other, _): &&(&Arc<GrayFont>, u32)| Arc::ptr_eq(other, font) || other == &font;
+            let start = match written.iter().find(same) {
+                Some(&(_, start)) => start,
+                None => {
+                    let start = glyph_address(bytes.len())?;
+                    write_block(&mut bytes, font, base)?;
+                    written.push((font, start));
+                    start
+                }
+            };
+            let [a, b, c, d] = start.to_be_bytes();
             let at = usize::from(size) * SIZE_ENTRY_LEN;
             bytes[at..at + SIZE_ENTRY_LEN].copy_from_slice(&[
                 SIZE_MARK,
@@ -200,23 +299,30 @@ impl GrayFont0 {
                 c,
                 d,
             ]);
-            bytes.resize(start + ENTRY_LEN * CODES, 0);
-            for (code, char) in font.chars() {
-                let mut address = 0;
-                if let GrayChar::Glyph(glyph) = char {
-                    let data = glyph_bytes(glyph, font.height());
-                    let padding = bank_padding(base + bytes.len() as u64, data.len());
-                    bytes.resize(bytes.len() + padding, 0);
-                    address = glyph_address(bytes.len())?;
-                    bytes.extend(data);
-                }
-                let at = start + ENTRY_LEN * usize::from(code);
-                bytes[at..at + ENTRY_LEN].copy_from_slice(&entry(char, address));
-            }
         }
         seal(&mut bytes)?;
         Ok(bytes)
     }
+}
+
+/// Writes a size's block at the end of `bytes`, for a file at `base` in
+/// flash: its index, then its glyphs, by code.
+fn write_block(bytes: &mut Vec<u8>, font: &GrayFont, base: u64) -> Result<()> {
+    let start = bytes.len();
+    bytes.resize(start + ENTRY_LEN * CODES, 0);
+    for (code, char) in font.chars() {
+        let mut address = 0;
+        if let GrayChar::Glyph(glyph) = char {
+            let data = glyph_bytes(glyph, font.height());
+            let padding = bank_padding(base + bytes.len() as u64, data.len());
+            bytes.resize(bytes.len() + padding, 0);
+            address = glyph_address(bytes.len())?;
+            bytes.extend(data);
+        }
+        let at = start + ENTRY_LEN * usize::from(code);
+        bytes[at..at + ENTRY_LEN].copy_from_slice(&entry(char, address));
+    }
+    Ok(())
 }
 
 /// The bytes a glyph `width` wide and `height` high takes, unpadded.

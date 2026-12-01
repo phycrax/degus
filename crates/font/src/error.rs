@@ -72,6 +72,8 @@ pub enum Error {
     GrayFont0Size(u8),
     #[error("gray font 0 size {size}: {reason}")]
     GrayFont0Font { size: u8, reason: &'static str },
+    #[error("the gray font 0 has no size {0} whose glyphs to share")]
+    GrayFont0Lacks(u8),
     #[cfg(feature = "render")]
     #[error("gray glyphs: {0}")]
     GrayRender(#[source] degus_glyph::Error),

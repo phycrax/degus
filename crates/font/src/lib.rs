@@ -14,7 +14,8 @@
 //!   variables, data inputs, one-byte text (through its ASCII font) and the
 //!   ASCII of two-byte text read it by size. This is the font for numbers
 //!   and ASCII text, and [`GrayFont0::render`] draws one that panels lay out
-//!   exactly. Panels come with one at file 0.
+//!   exactly. Panels come with one at file 0, whose sizes share 17 blocks of
+//!   glyphs, which [`GrayFont0::fill_sizes`] does for any gray font 0.
 //! - [`GrayFont`]: one size, in ASCII, GB2312, GBK, SJIS or Unicode. Only
 //!   gray texts (display control 0x16, "DGUSII Text") read it, and scale
 //!   it, and only 4-bit with its glyphs aligned left. This is the font for

@@ -194,3 +194,73 @@ fn rejects_damaged_files() {
         Err(Error::GrayDamaged(reason)) if reason.contains("length")
     );
 }
+
+#[test]
+fn sizes_share_blocks() {
+    // Sizes 9 to 12 draw size 8's glyphs, as the font 0 panels come with
+    // has its sizes 17 to 19 draw size 16's.
+    let mut font = small();
+    for size in 9..=12 {
+        assert_eq!(font.share(size, 8).unwrap(), None);
+    }
+    assert_eq!(font.size(10), font.size(8));
+    assert_eq!(font.shares(10), Some(8));
+    assert_eq!(font.shares(8), None);
+    assert_eq!(font.shares(16), None);
+    assert_eq!(font.shares(13), None);
+    assert_eq!(
+        format!("{font:?}"),
+        "GrayFont0 { sizes [8, 16], 4 sharing }"
+    );
+
+    // The file holds the block once, every sharing size's entry pointing
+    // at it, and reads back shared.
+    let bytes = font.to_bytes(0).unwrap();
+    assert_eq!(bytes.len(), small().to_bytes(0).unwrap().len());
+    assert_eq!(bytes[13], 6, "six sizes");
+    for size in 9..=12_usize {
+        let at = size * 8;
+        assert_eq!(&bytes[at..at + 8], &bytes[0x40..0x48], "size {size}");
+    }
+    let read = GrayFont0::from_bytes(&bytes).unwrap();
+    assert_eq!(read, font);
+    assert_eq!(read.shares(12), Some(8));
+    assert_eq!(read.to_bytes(0).unwrap(), bytes);
+
+    // Sizes that hold the same glyphs without sharing share in the file.
+    let mut copied = small();
+    copied.insert(9, small().size(8).unwrap().clone()).unwrap();
+    assert_eq!(copied.to_bytes(0).unwrap().len(), bytes.len());
+
+    // Taking a size out leaves its glyphs with the sizes sharing them.
+    assert_eq!(font.remove(8), small().size(8).cloned());
+    assert_eq!(font.size(9), small().size(8));
+    assert_eq!(font.shares(10), Some(9));
+
+    assert_matches!(font.share(13, 8), Err(Error::GrayFont0Lacks(8)));
+    assert_matches!(font.share(3, 16), Err(Error::GrayFont0Size(3)));
+}
+
+#[test]
+fn filling_gives_every_size_the_nearest_smaller_one() {
+    let mut font = small();
+    font.fill_sizes();
+    assert_eq!(font.sizes().count(), 252);
+    for size in [4, 7, 8, 9, 15] {
+        assert_eq!(font.size(size), small().size(8), "size {size}");
+    }
+    for size in [16, 17, 100, 255] {
+        assert_eq!(font.size(size), small().size(16), "size {size}");
+    }
+    assert_eq!(font.shares(4), None);
+    assert_eq!(font.shares(8), Some(4));
+    assert_eq!(font.shares(17), Some(16));
+    // The header holds every entry anyway: no bigger a file.
+    let bytes = font.to_bytes(0).unwrap();
+    assert_eq!(bytes.len(), small().to_bytes(0).unwrap().len());
+    assert_eq!(GrayFont0::from_bytes(&bytes).unwrap(), font);
+
+    let mut empty = GrayFont0::new();
+    empty.fill_sizes();
+    assert_eq!(empty, GrayFont0::new());
+}
