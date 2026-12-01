@@ -37,6 +37,8 @@ pub enum Error {
     Length { width: u16, height: u16, len: usize },
     #[error("{0:?} is past U+FFFF, the last code a gray font holds")]
     PastLastCode(char),
+    #[error("{0:?} is past U+00FF, the last code an ASCII gray font holds")]
+    PastLastAsciiCode(char),
     #[error("not a gray font: it does not start with DGUS_2")]
     NotGray,
     #[error("gray font version {0} is not supported, only 1")]
@@ -83,6 +85,9 @@ pub enum Error {
     #[cfg(feature = "render")]
     #[error("a gray font's glyphs are at most 255x255 and not empty, not {width}x{height}")]
     GrayCell { width: u32, height: u32 },
+    #[cfg(feature = "render")]
+    #[error("degus draws gray fonts in Unicode or ASCII, not {0:?}")]
+    GrayRenderEncoding(GrayEncoding),
     #[cfg(feature = "render")]
     #[error("{width}x{height} bitmap glyphs: {source}")]
     BitmapRender {

@@ -100,7 +100,7 @@ has to be there.
 | Sizes | any of 4 to 255, sharing glyphs or not | one, which DGUSII text scales | every width from 4 to 64 | one |
 | File number | any | any | 0 only | any |
 | Read by | numbers and ASCII text | DGUSII text only | numbers, and the ASCII of two-byte text | numbers and text, at one size; never as an ASCII font |
-| degus | draws, reads and writes | draws Unicode fonts, reads and writes | draws, reads and writes | draws them by Unicode code, reads and writes |
+| degus | draws, reads and writes | draws Unicode and ASCII fonts, reads and writes | draws, reads and writes | draws them by Unicode code, reads and writes |
 | DWIN's tool | `Font0_16.exe` | `fontbit4.exe`, UnicodeGrayFont | `DW_0Font.exe`, `fontLibrary.exe` | `fontLibrary.exe` |
 
 What each control reads from each kind, numbers being data variables and

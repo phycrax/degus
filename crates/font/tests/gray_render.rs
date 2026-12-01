@@ -169,6 +169,35 @@ fn gray_fonts_leave_out_what_the_font_lacks_and_take_codes_to_u_ffff() {
     );
 }
 
+#[test]
+fn ascii_gray_fonts_hold_the_unicode_glyphs_under_one_byte_codes() {
+    let render = |chars: &str, encoding| {
+        let options = GrayOptions {
+            hinting: false,
+            encoding,
+            ..GrayOptions::new(20.0)
+        };
+        GrayFont::render(&face(), chars.chars(), &options)
+    };
+    let ascii = render("0g", GrayEncoding::Ascii).unwrap();
+    let unicode = gray("0g", 20.0);
+    assert_eq!(ascii.encoding(), GrayEncoding::Ascii);
+    assert_eq!(
+        (ascii.width(), ascii.height()),
+        (unicode.width(), unicode.height())
+    );
+    assert!(ascii.chars().eq(unicode.chars()));
+
+    assert_matches!(
+        render("0\u{3000}", GrayEncoding::Ascii),
+        Err(Error::PastLastAsciiCode('\u{3000}'))
+    );
+    assert_matches!(
+        render("0", GrayEncoding::Gbk),
+        Err(Error::GrayRenderEncoding(GrayEncoding::Gbk))
+    );
+}
+
 /// A multi-size gray font drawn unhinted from `face` in `sizes`.
 fn multi_size(face: &Face, sizes: &[u8]) -> MultiSizeGrayFont {
     let options = MultiSizeGrayOptions {

@@ -9,6 +9,8 @@ use crate::error::{Error, Result};
 
 /// The last code a gray font holds: its codes are 16-bit.
 const LAST_CODE: u32 = 0xFFFF;
+/// The last code an ASCII gray font holds: its codes are bytes.
+const LAST_ASCII_CODE: u32 = 0xFF;
 
 /// What a multi-size gray font draws: printable ASCII, `!` to `~`.
 const PRINTABLE: RangeInclusive<u8> = 0x21..=0x7E;
@@ -28,11 +30,14 @@ pub struct GrayOptions {
     pub depth: Depth,
     /// Hints the outlines lightly, for gray pixels.
     pub hinting: bool,
+    /// [`GrayEncoding::Unicode`], or [`GrayEncoding::Ascii`] for one byte a
+    /// character, each character's code its byte. degus draws no other.
+    pub encoding: GrayEncoding,
 }
 
 impl GrayOptions {
     /// Glyphs of `size` pixels per em, 4-bit and hinted, in a glyph size
-    /// fitted to them.
+    /// fitted to them, in Unicode.
     pub fn new(size: f32) -> Self {
         Self {
             size,
@@ -40,6 +45,7 @@ impl GrayOptions {
             width: None,
             depth: Depth::Four,
             hinting: true,
+            encoding: GrayEncoding::Unicode,
         }
     }
 }
@@ -54,8 +60,8 @@ struct Drawn {
 }
 
 impl GrayFont {
-    /// Draws `chars` from a TrueType or OpenType font into a Unicode gray
-    /// font, placed as DWIN's UnicodeGrayFont places them: each moved left
+    /// Draws `chars` from a TrueType or OpenType font into a gray font in
+    /// [`GrayOptions::encoding`], placed as DWIN's UnicodeGrayFont places them: each moved left
     /// until its ink starts in the glyph's first column, and as wide as its
     /// ink. A character without ink, such as U+3000, keeps its advance as
     /// its width. Characters the font lacks are left out.
@@ -67,7 +73,8 @@ impl GrayFont {
     /// wide as the glyphs. Other control characters are left out.
     ///
     /// Fails on a character past U+FFFF, which a gray font's 16-bit codes
-    /// cannot hold, and on a glyph size over 255 × 255.
+    /// cannot hold, or past U+00FF in ASCII, on an encoding other than
+    /// Unicode and ASCII, and on a glyph size over 255 × 255.
     pub fn render(
         face: &Face,
         chars: impl IntoIterator<Item = char>,
@@ -88,6 +95,12 @@ impl GrayFont {
         let height = options.height.map_or(line_px, u32::from);
         let baseline = line.baseline(height as i32);
         let depth = options.depth;
+        let encoding = options.encoding;
+        let last_code = match encoding {
+            GrayEncoding::Unicode => LAST_CODE,
+            GrayEncoding::Ascii => LAST_ASCII_CODE,
+            other => return Err(Error::GrayRenderEncoding(other)),
+        };
 
         let mut chars: Vec<char> = chars
             .into_iter()
@@ -96,9 +109,12 @@ impl GrayFont {
         chars.sort_unstable();
         chars.dedup();
         if let Some(&ch) = chars.last()
-            && u32::from(ch) > LAST_CODE
+            && u32::from(ch) > last_code
         {
-            return Err(Error::PastLastCode(ch));
+            return Err(match encoding {
+                GrayEncoding::Ascii => Error::PastLastAsciiCode(ch),
+                _ => Error::PastLastCode(ch),
+            });
         }
         let mut drawn = Vec::with_capacity(chars.len());
         for ch in chars {
@@ -106,7 +122,7 @@ impl GrayFont {
                 continue;
             };
             let ink = ink(&glyph, baseline, height, depth);
-            let code = u16::try_from(u32::from(ch)).expect("checked against LAST_CODE");
+            let code = u16::try_from(u32::from(ch)).expect("checked against the last code");
             drawn.push(Drawn { code, glyph, ink });
         }
 
@@ -128,7 +144,7 @@ impl GrayFont {
             return Err(Error::GrayCell { width, height });
         };
 
-        let mut font = GrayFont::new(w, h, GrayEncoding::Unicode, depth);
+        let mut font = GrayFont::new(w, h, encoding, depth);
         for Drawn { code, glyph, ink } in drawn {
             let gray = match ink {
                 Some((first, last)) => {
@@ -146,7 +162,7 @@ impl GrayFont {
                 }
             };
             font.insert(code, GrayChar::Glyph(gray))
-                .expect("the glyph has the font's size, and a Unicode code");
+                .expect("the glyph has the font's size, and a code of its encoding");
         }
         let space = face
             .advance(' ', options.size)
@@ -157,7 +173,7 @@ impl GrayFont {
             (u16::from(b' '), GrayChar::Space { width: space }),
         ];
         for (code, char) in specials {
-            font.insert(code, char).expect("a Unicode code");
+            font.insert(code, char).expect("a code of every encoding");
         }
         Ok(font)
     }
