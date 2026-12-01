@@ -295,4 +295,18 @@ fn rejects_damaged_files() {
         Wae::from_bytes(&bytes[..bytes.len() - 1]),
         Err(Error::Damaged(_))
     );
+    let mut inside_header = bytes.clone();
+    inside_header[8..12].copy_from_slice(&0u32.to_be_bytes());
+    assert_matches!(Wae::from_bytes(&inside_header), Err(Error::Damaged(_)));
+}
+
+#[test]
+fn reads_waes_padded_past_their_length() {
+    let mut builder = WaeBuilder::new(WaeOptions::default());
+    builder.insert(3, samples(32_000, &[1, 2, 3]));
+    builder.insert(5, samples(32_000, &[4, 5]));
+    let wae = builder.build().unwrap();
+    let mut bytes = wae.to_bytes().unwrap();
+    bytes.resize(256 * 1024, 0xFF);
+    assert_eq!(Wae::from_bytes(&bytes).unwrap(), wae);
 }

@@ -29,6 +29,10 @@ impl Wae {
     }
 
     /// Reads a WAE file.
+    ///
+    /// The file ends where its length field says. Bytes past that are
+    /// padding, such as the `0xFF` that fills a file's flash for the
+    /// display's download check.
     pub fn from_bytes(bytes: &[u8]) -> Result<Wae> {
         if bytes.len() < HEADER_LEN || bytes[..6] != MAGIC {
             return Err(Error::NotWae);
@@ -36,9 +40,14 @@ impl Wae {
         if bytes[12] != VERSION {
             return Err(Error::Version(bytes[12]));
         }
-        if be32(bytes, 8) as usize != bytes.len() - CRC_START {
-            return Err(Error::Damaged("its length field does not match its length"));
+        let end = (be32(bytes, 8) as usize).saturating_add(CRC_START);
+        if end > bytes.len() {
+            return Err(Error::Damaged("its length field runs past its end"));
         }
+        if end < HEADER_LEN {
+            return Err(Error::Damaged("its length field ends it inside its header"));
+        }
+        let bytes = &bytes[..end];
         if u16::from_le_bytes([bytes[6], bytes[7]]) != checksum(&bytes[CRC_START..]) {
             return Err(Error::Damaged("its CRC does not match"));
         }
