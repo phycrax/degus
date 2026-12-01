@@ -61,6 +61,10 @@ pub enum Error {
          large file runs into the next numbers"
     )]
     FlashOverlap { first: String, second: String },
+    /// A file that [`CHECK_FILE`](crate::CHECK_FILE) cannot list, with
+    /// [`DwinSet::download_check`](crate::DwinSet::download_check) on.
+    #[error("{name} cannot be in the download check: {reason}")]
+    DownloadCheck { name: String, reason: &'static str },
     /// A file ends past the device's [`flash_mb`](crate::Device::flash_mb)
     /// megabytes of flash.
     #[error(

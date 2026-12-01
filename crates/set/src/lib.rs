@@ -15,6 +15,9 @@
 //! [`DwinSet::number_font`] and [`DwinSet::text_font`] say what a panel
 //! reads a control's characters from, which [`DwinSet::check`] goes by.
 //!
+//! [`DwinSet::download_check`] has the display check what it downloaded
+//! against a CRC32, which the set writes in [`CHECK_FILE`].
+//!
 //! ```no_run
 //! use degus_set::controls::{Area, KeyCode, Touch};
 //! use degus_set::icl::{IclBuilder, IclOptions, IconSource};
@@ -39,6 +42,7 @@
 //! ```
 
 mod check;
+mod download_check;
 mod error;
 mod file;
 mod reads;
@@ -52,6 +56,6 @@ pub use degus_wae as wae;
 
 pub use check::{Diagnostic, Location, Severity};
 pub use error::{Error, Result};
-pub use file::{CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, TOUCH_FILE};
+pub use file::{CHECK_FILE, CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, TOUCH_FILE};
 pub use reads::FontRead;
 pub use set::{Device, DwinSet, FOLDER, Font, SLOT_SIZE, Size, Written};

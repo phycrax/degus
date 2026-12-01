@@ -9,6 +9,7 @@ use degus_icl::{Chip, Icl};
 use degus_wae::Wae;
 
 use crate::check::Diagnostic;
+use crate::download_check;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
     CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, font_name, font_size, gray_font_name,
@@ -160,6 +161,15 @@ pub struct DwinSet {
     /// Any other files, such as the other fonts, by name. They are written
     /// as they are.
     pub files: BTreeMap<String, Vec<u8>>,
+    /// Has the display check what it downloaded: the set writes
+    /// [`CHECK_FILE`](crate::CHECK_FILE), and the display shows on its
+    /// download screen whether its flash matches. Needs a display kernel of
+    /// V4.1 or later.
+    ///
+    /// The display checks whole units of flash, 256 KB for a numbered file,
+    /// so the set pads each file it checks with `0xFF` to whole units: the
+    /// check then doesn't depend on what the flash held before.
+    pub download_check: bool,
 }
 
 /// What [`DwinSet::write`] wrote.
@@ -182,6 +192,7 @@ impl DwinSet {
             icls: BTreeMap::new(),
             waes: BTreeMap::new(),
             files: BTreeMap::new(),
+            download_check: false,
         }
     }
 
@@ -248,6 +259,8 @@ impl DwinSet {
     /// The set that `files` make, as the display reads them:
     ///
     /// - `T5LCFG*.CFG` is the configuration;
+    /// - `T5*.CRC` turns on [`DwinSet::download_check`], whose file the set
+    ///   writes anew;
     /// - files 13 and 14 ending in `.bin` are the controls;
     /// - files ending in `.icl` and `.wae` are the libraries of their file
     ///   numbers, which are written back as `<n>.icl` and `<n>.wae`;
@@ -305,6 +318,7 @@ impl DwinSet {
             }
             match role {
                 Role::Config => set.config = Some(Config::from_bytes(&file.bytes)?),
+                Role::Check => set.download_check = true,
                 Role::Touch => touch = Some(file.bytes),
                 Role::Display => display = Some(file.bytes),
                 Role::Icl(number) => {
@@ -336,12 +350,13 @@ impl DwinSet {
     }
 
     /// Encodes every file: the numbered ones by number, then the others by
-    /// name.
+    /// name. With [`DwinSet::download_check`] on, the files the display
+    /// checks are padded, and [`CHECK_FILE`](crate::CHECK_FILE) is added.
     ///
     /// Fails on a part that cannot be encoded, a bad or repeated file name,
-    /// files that overlap in flash, and a file past the end of the device's
-    /// [flash](Device::flash_mb). Unlike [`DwinSet::write`], it does not run
-    /// [`DwinSet::check`].
+    /// files that overlap in flash, a file past the end of the device's
+    /// [flash](Device::flash_mb), and a file the download check cannot
+    /// list. Unlike [`DwinSet::write`], it does not run [`DwinSet::check`].
     pub fn to_files(&self) -> Result<Vec<File>> {
         let mut files = Vec::new();
         if let Some(config) = &self.config {
@@ -367,6 +382,9 @@ impl DwinSet {
         }
         for (name, bytes) in &self.files {
             files.push(File::new(name.clone(), bytes.clone()));
+        }
+        if self.download_check {
+            download_check::add(&mut files, self.config.as_ref())?;
         }
         let entries = files.iter().map(|file| (&*file.name, file.bytes.len()));
         let problems = layout_problems(entries, self.device.flash_mb);

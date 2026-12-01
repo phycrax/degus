@@ -16,6 +16,10 @@ pub const DISPLAY_FILE: &str = "14ShowFile.bin";
 /// name it. The display stores file 0 at the start of its flash, where
 /// font 0 lives.
 pub const FONT0_FILE: &str = "0_DWIN_ASC.HZK";
+/// The download check file a set writes when
+/// [`DwinSet::download_check`](crate::DwinSet::download_check) is on. The
+/// display reads any `T5*.CRC` as its download check.
+pub const CHECK_FILE: &str = "T5L.crc";
 
 /// The endings of font files, which the display takes for any font ID.
 const FONT_ENDINGS: [&str; 3] = [".hzk", ".dzk", ".bin"];
@@ -27,6 +31,8 @@ const DISPLAY_NUMBER: u16 = 14;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Role {
     Config,
+    /// The download check, `T5*.CRC`.
+    Check,
     Touch,
     Display,
     /// File 0 ending as a font file does. A multi-size bitmap font has no
@@ -49,6 +55,8 @@ impl Role {
         let library = number.and_then(|number| u8::try_from(number).ok());
         if is_config_file(name) {
             Role::Config
+        } else if is_check_file(name) {
+            Role::Check
         } else if let (Some(number), true) = (library, lower.ends_with(".icl")) {
             Role::Icl(number)
         } else if let (Some(number), true) = (library, lower.ends_with(".wae")) {
@@ -94,6 +102,12 @@ pub(crate) fn multi_size_bitmap_font_name(file: u16) -> String {
 pub(crate) fn is_config_file(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     name.starts_with("T5LCFG") && name.ends_with(".CFG")
+}
+
+/// The display reads any `T5*.CRC` as its download check.
+pub(crate) fn is_check_file(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    name.starts_with("T5") && name.ends_with(".CRC")
 }
 
 /// The name a set writes the ICL of file number `file` under.

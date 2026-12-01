@@ -2,7 +2,7 @@ use std::assert_matches;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
-use degus_set::config::{Config, Lcd};
+use degus_set::config::{Config, Lcd, NandSize};
 use degus_set::controls::{
     Align, Area, DataInput, DataType, DataVar, Encoding, GrayTextVar, IconVar, KeyCode, KeyTarget,
     Keyboard, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction, key,
@@ -1248,5 +1248,182 @@ fn checks_sizes_that_share_glyphs() {
     assert_eq!(
         font0.bytes.len(),
         multi_size_gray_font().to_bytes(0).unwrap().len()
+    );
+}
+
+/// CRC-32 as zlib computes it, bit by bit.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                crc >> 1 ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn the_download_check_pads_files_and_lists_them() {
+    let mut set = panel();
+    set.files.insert("T5L51.bin".into(), vec![2; 1000]);
+    set.files.insert("60_records.lib".into(), vec![3; 5000]);
+    set.files.insert("22_Config.bin".into(), vec![1, 2, 3]);
+    set.files.insert("notes.txt".into(), vec![4]);
+    let plain = set.to_files().unwrap();
+    set.download_check = true;
+    let files = set.to_files().unwrap();
+
+    let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "0_DWIN_ASC.HZK",
+            "13TouchFile.bin",
+            "14ShowFile.bin",
+            "22_Config.bin",
+            "32.icl",
+            "40.icl",
+            "48.wae",
+            "60_records.lib",
+            "T5L.crc",
+            "T5L51.bin",
+            "T5LCFG.CFG",
+            "notes.txt",
+        ]
+    );
+    let file = |name: &str| &files.iter().find(|f| f.name == name).unwrap().bytes;
+    let unit = |name: &str| match name {
+        "T5L51.bin" => Some(64 * 1024),
+        "60_records.lib" => Some(4 * 1024),
+        "T5LCFG.CFG" | "notes.txt" => None,
+        _ => Some(256 * 1024),
+    };
+    for before in &plain {
+        let after = file(&before.name);
+        match unit(&before.name) {
+            Some(unit) => {
+                assert_eq!(after.len(), before.bytes.len().div_ceil(unit) * unit);
+                assert_eq!(after[..before.bytes.len()], before.bytes);
+                assert!(after[before.bytes.len()..].iter().all(|&b| b == 0xFF));
+            }
+            None => assert_eq!(*after, before.bytes, "{}", before.name),
+        }
+    }
+
+    let check = file("T5L.crc");
+    assert_eq!(check.len(), 512);
+    assert_eq!(check[..4], *b"CRC\x10");
+    assert_eq!(check[0x0F], 0x5A, "the code is checked");
+    assert_eq!(check[0x10..0x12], [60, 2]);
+    assert!(check[0x12..0x50].iter().all(|&b| b == 0));
+    let slots = |name: &str| file(name).len() / (256 * 1024);
+    let entries = [0, 13, 14, 22, 32, 40, 48].map(|id| {
+        let name = names
+            .iter()
+            .find(|n| n.starts_with(&format!("{id}")))
+            .unwrap();
+        [id as u8, slots(name) as u8]
+    });
+    assert_eq!(entries[0], [0, 12], "font 0 takes files 0 to 11");
+    assert_eq!(check[0x50..0x5E], *entries.as_flattened());
+    assert!(check[0x5E..].iter().all(|&b| b == 0));
+
+    // Code, LIB files, then the flash by file number.
+    let mut checked = file("T5L51.bin").clone();
+    checked.extend(file("60_records.lib"));
+    for name in &names[..7] {
+        checked.extend(file(name));
+    }
+    assert_eq!(check[4..8], crc32(&checked).to_be_bytes());
+}
+
+#[test]
+fn the_download_check_lists_dwin_s_sample_as_dwin_does() {
+    // DWIN's how-to for the check: its set and the entries of its T5L.crc.
+    let mut set = DwinSet::new(Device::new(SCREEN));
+    set.download_check = true;
+    for (name, kb) in [
+        ("0_8-16Light.bin", 105),
+        ("12_HZK.BIN", 173),
+        ("22_Config.bin", 129),
+        ("27_8-16Bold.bin", 100),
+        ("28.icl", 625),
+        ("32.icl", 2923),
+        ("55.icl", 1382),
+        ("63.icl", 158),
+        ("T5L51.bin", 56),
+    ] {
+        set.files.insert(name.into(), vec![0; kb * 1024 - 100]);
+    }
+    let files = set.to_files().unwrap();
+    let check = &files.iter().find(|f| f.name == "T5L.crc").unwrap().bytes;
+    let mut sample = [0; 0x150];
+    sample[..4].copy_from_slice(b"CRC\x10");
+    sample[0x0F] = 0x5A;
+    sample[0x50..0x64].copy_from_slice(&[
+        0x00, 0x01, 0x0C, 0x01, 0x0D, 0x01, 0x0E, 0x01, 0x16, 0x01, 0x1B, 0x01, 0x1C, 0x03, 0x20,
+        0x0C, 0x37, 0x06, 0x3F, 0x01,
+    ]);
+    // The CRC is the set's own.
+    sample[4..8].copy_from_slice(&check[4..8]);
+    assert_eq!(check[..0x150], sample);
+}
+
+#[test]
+fn the_download_check_refuses_what_it_cannot_list() {
+    let checked = |files: &[&str], config: Option<Config>| {
+        let mut set = DwinSet::new(Device::new(SCREEN));
+        set.config = config;
+        set.download_check = true;
+        for name in files {
+            set.files.insert((*name).into(), vec![1]);
+        }
+        set.to_files()
+    };
+    assert_matches!(
+        checked(&["T5L51.bin", "DWINOS_KONG.bin"], None),
+        Err(Error::DownloadCheck { name, .. }) if name == "T5L51.bin"
+    );
+    assert_matches!(
+        checked(&["300_data.bin"], None),
+        Err(Error::DownloadCheck { name, .. }) if name == "300_data.bin"
+    );
+    let nand = Config {
+        nand_flash: Some(NandSize::Gbit1),
+        ..Config::default()
+    };
+    assert_matches!(
+        checked(&["192_video.bin"], Some(nand.clone())),
+        Err(Error::DownloadCheck { name, .. }) if name == "192_video.bin"
+    );
+    assert!(checked(&["191_video.bin"], Some(nand)).is_ok());
+    assert!(checked(&["192_video.bin"], None).is_ok(), "NOR flash");
+    assert_matches!(
+        checked(&["T5.CRC"], None),
+        Err(Error::Duplicate { first, second }) if first == "T5.CRC" && second == "T5L.crc"
+    );
+}
+
+#[test]
+fn reports_a_download_check_the_set_does_not_write() {
+    let mut set = panel();
+    set.files.insert("T5.CRC".into(), vec![0; 512]);
+    let diagnostics = check(&set);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0].starts_with("error: T5.CRC: the display checks the download against it"),
+        "{diagnostics:#?}"
+    );
+    set.download_check = true;
+    let diagnostics = check(&set);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0].contains("as well as the T5L.crc the set writes"),
+        "{diagnostics:#?}"
     );
 }

@@ -10,7 +10,8 @@ use degus_font::{Depth, GlyphAlign, MultiSizeBitmapFont};
 use degus_icl::Icl;
 
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, Role, TOUCH_FILE, icl_name, is_config_file, number, wae_name,
+    CHECK_FILE, CONFIG_FILE, DISPLAY_FILE, Role, TOUCH_FILE, icl_name, is_check_file,
+    is_config_file, number, wae_name,
 };
 use crate::reads::FontRead;
 use crate::set::{DwinSet, Font, LayoutProblem, last_number, layout_problems};
@@ -242,6 +243,16 @@ impl<'a> Checker<'a> {
                         CONFIG_FILE
                     ),
                 );
+            }
+            if is_check_file(name) {
+                let message = if set.download_check {
+                    format!("the display would read it as well as the {CHECK_FILE} the set writes")
+                } else {
+                    "the display checks the download against it, which fails unless it lists \
+                     the flash as it is: turn on download_check, and the set writes it"
+                        .to_owned()
+                };
+                self.error(Location::File(name.clone()), message);
             }
             if Role::of(name) == Role::Font0 && bytes.len() != MultiSizeBitmapFont::LEN {
                 self.warning(
