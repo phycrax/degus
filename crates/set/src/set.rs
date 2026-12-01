@@ -260,7 +260,12 @@ impl DwinSet {
     ///
     /// - `T5LCFG*.CFG` is the configuration;
     /// - `T5*.CRC` turns on [`DwinSet::download_check`], whose file the set
-    ///   writes anew;
+    ///   writes anew. The files it checks were padded with `0xFF`, which is
+    ///   dropped where a file shows its end: ICLs, WAEs and gray fonts end
+    ///   at their length fields, a multi-size bitmap font at its length, and
+    ///   a bitmap font at its last glyph that isn't all `0xFF`, so a font
+    ///   whose last glyphs are all ink loses them. Other files keep their
+    ///   padding;
     /// - files 13 and 14 ending in `.bin` are the controls;
     /// - files ending in `.icl` and `.wae` are the libraries of their file
     ///   numbers, which are written back as `<n>.icl` and `<n>.wae`;
@@ -304,8 +309,10 @@ impl DwinSet {
         let (mut touch, mut display) = (None, None);
         // The name of the font of each file number.
         let mut font_names: BTreeMap<u16, String> = BTreeMap::new();
+        // The download check's files were padded to whole units of flash.
+        let padded = roles.contains_key(&Role::Check);
         for (role, file) in files {
-            if let Some(font) = read_font(role, &file)? {
+            if let Some(font) = read_font(role, &file, padded)? {
                 let number = file.number().expect("fonts are numbered");
                 if let Some(first) = font_names.insert(number, file.name.clone()) {
                     return Err(Error::Duplicate {
@@ -434,8 +441,9 @@ impl DwinSet {
 }
 
 /// The font `file`, whose role is `role`, holds; see
-/// [`DwinSet::from_files`]. `None` when it isn't a font.
-fn read_font(role: Role, file: &File) -> Result<Option<Font>> {
+/// [`DwinSet::from_files`]. `None` when it isn't a font. `padded` when the
+/// set has a download check, whose files were padded with `0xFF`.
+fn read_font(role: Role, file: &File, padded: bool) -> Result<Option<Font>> {
     let gray_error = |source| Error::GrayFont {
         name: file.name.clone(),
         source,
@@ -449,22 +457,36 @@ fn read_font(role: Role, file: &File) -> Result<Option<Font>> {
         Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GrayFont::VERSION) => Some(
             Font::Gray(GrayFont::from_bytes(&file.bytes).map_err(gray_error)?),
         ),
-        Role::Font0 if file.bytes.len() == MultiSizeBitmapFont::LEN => Some(Font::MultiSizeBitmap(
-            MultiSizeBitmapFont::from_bytes(&file.bytes)
+        Role::Font0 if is_multi_size_bitmap(&file.bytes, padded) => Some(Font::MultiSizeBitmap(
+            MultiSizeBitmapFont::from_bytes(&file.bytes[..MultiSizeBitmapFont::LEN])
                 .expect("a multi-size bitmap font's length reads"),
         )),
         Role::Font(_) => {
             let (width, height) = font_size(&file.name).expect("a font's name has its size");
-            let font = BitmapFont::from_bytes(width, height, &file.bytes).map_err(|source| {
-                Error::Font {
+            let mut bytes = &file.bytes[..];
+            if padded {
+                let glyph_len = BitmapFont::new(width, height, 0).glyph_len();
+                bytes = download_check::strip_padding(bytes, glyph_len);
+            }
+            let font =
+                BitmapFont::from_bytes(width, height, bytes).map_err(|source| Error::Font {
                     name: file.name.clone(),
                     source,
-                }
-            })?;
+                })?;
             Some(Font::Bitmap(font))
         }
         _ => None,
     })
+}
+
+/// Whether `bytes`, the bytes of file 0, are a multi-size bitmap font: of
+/// its length, which a `padded` file passes with `0xFF`.
+fn is_multi_size_bitmap(bytes: &[u8], padded: bool) -> bool {
+    match bytes.get(MultiSizeBitmapFont::LEN..) {
+        Some([]) => true,
+        Some(rest) => padded && rest.iter().all(|&byte| byte == download_check::PADDING),
+        None => false,
+    }
 }
 
 /// Whether `file` is a gray font of `version`: numbered, ending as font

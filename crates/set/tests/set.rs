@@ -1427,3 +1427,43 @@ fn reports_a_download_check_the_set_does_not_write() {
         "{diagnostics:#?}"
     );
 }
+
+#[test]
+fn reads_back_a_set_with_a_download_check() {
+    let dir = temp_dir("reads_back_a_set_with_a_download_check");
+    let mut set = panel();
+    set.download_check = true;
+    set.fonts.insert(20, gray_font().into());
+    set.fonts.insert(30, multi_size_gray_font().into());
+    // Blank glyphs last, which aren't padding.
+    let mut bitmap = BitmapFont::new(8, 16, 64);
+    let mut glyph = BitmapGlyph::new(8, 16);
+    glyph.set(0, 0, true);
+    bitmap.set(1, glyph).unwrap();
+    set.fonts.insert(50, bitmap.into());
+
+    let written = set.write(&dir).unwrap();
+    assert!(written.files.iter().any(|f| f.name == "T5L.crc"));
+    assert_eq!(DwinSet::read(&dir, set.device).unwrap(), set);
+}
+
+#[test]
+fn a_bitmap_font_s_last_glyphs_of_all_ink_read_as_padding() {
+    let mut font = BitmapFont::new(8, 8, 2);
+    let mut ink = BitmapGlyph::new(8, 8);
+    for y in 0..8 {
+        for x in 0..8 {
+            ink.set(x, y, true);
+        }
+    }
+    font.set(1, ink).unwrap();
+    let mut set = DwinSet::new(Device::new(SCREEN));
+    set.fonts.insert(50, font.into());
+
+    // Without the check, the file is as written.
+    let read = DwinSet::from_files(set.to_files().unwrap(), set.device).unwrap();
+    assert_eq!(read.bitmap_font(50).unwrap().len(), 2);
+    set.download_check = true;
+    let read = DwinSet::from_files(set.to_files().unwrap(), set.device).unwrap();
+    assert_eq!(read.bitmap_font(50).unwrap().len(), 1);
+}

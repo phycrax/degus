@@ -14,7 +14,7 @@ use crate::file::{CHECK_FILE, File, is_check_file, number};
 use crate::set::SLOT_SIZE;
 
 /// The byte files are padded with, as erased flash reads.
-const PADDING: u8 = 0xFF;
+pub(crate) const PADDING: u8 = 0xFF;
 
 const CRC32: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 const MAGIC: [u8; 4] = *b"CRC\x10";
@@ -149,6 +149,19 @@ pub(crate) fn add(files: &mut Vec<File>, config: Option<&Config>) -> Result<()> 
     Ok(())
 }
 
+/// `bytes` without the padding of a checked file whose records are `unit`
+/// bytes long: the `0xFF` past its last record that isn't all `0xFF`.
+pub(crate) fn strip_padding(bytes: &[u8], unit: usize) -> &[u8] {
+    if unit == 0 {
+        return bytes;
+    }
+    let content = bytes
+        .iter()
+        .rposition(|&byte| byte != PADDING)
+        .map_or(0, |last| last + 1);
+    &bytes[..content.next_multiple_of(unit).min(bytes.len())]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +188,14 @@ mod tests {
         ] {
             assert_eq!(Area::of(name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn padding_ends_at_the_last_record_that_is_not_all_ff() {
+        assert_eq!(strip_padding(&[1, 2, 0xFF, 0xFF, 0xFF, 0xFF], 2), [1, 2]);
+        assert_eq!(strip_padding(&[1, 0xFF, 0xFF, 0xFF, 0xFF], 2), [1, 0xFF]);
+        assert_eq!(strip_padding(&[0xFF; 4], 2), [0u8; 0]);
+        assert_eq!(strip_padding(&[1, 2, 3], 2), [1, 2, 3]);
+        assert_eq!(strip_padding(&[1, 0xFF], 0), [1, 0xFF]);
     }
 }
