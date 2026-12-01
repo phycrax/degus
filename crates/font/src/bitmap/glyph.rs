@@ -8,13 +8,13 @@ use crate::error::{Error, Result};
 /// ⌈width / 8⌉ bytes, the most significant bit being the leftmost pixel,
 /// and the bits past the width 0. A set bit is a pixel in the text colour.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Bitmap {
+pub struct BitmapGlyph {
     width: u16,
     height: u16,
     data: Vec<u8>,
 }
 
-impl Bitmap {
+impl BitmapGlyph {
     /// A bitmap with no pixel set.
     pub fn new(width: u16, height: u16) -> Self {
         Self {
@@ -122,10 +122,10 @@ pub(super) fn row_len(width: u16) -> usize {
     usize::from(width).div_ceil(8)
 }
 
-/// `Bitmap(8x16)`; with `{:#?}`, also the pixels, `#` for set.
-impl fmt::Debug for Bitmap {
+/// `BitmapGlyph(8x16)`; with `{:#?}`, also the pixels, `#` for set.
+impl fmt::Debug for BitmapGlyph {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Bitmap({}x{})", self.width, self.height)?;
+        write!(f, "BitmapGlyph({}x{})", self.width, self.height)?;
         if f.alternate() {
             for y in 0..self.height {
                 f.write_str("\n")?;

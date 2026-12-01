@@ -1,19 +1,20 @@
 //! Characters, from the set's fonts as a panel reads them, which
-//! [`DwinSet::number_font`] and [`DwinSet::text_font`] say: a gray font 0
-//! by size, a bitmap font 0 by width, anything else as glyphs of one size.
+//! [`DwinSet::number_font`] and [`DwinSet::text_font`] say: a multi-size
+//! gray font by size, a multi-size bitmap font by width, anything else as
+//! glyphs of one size.
 //!
 //! Where the panel would read anything else, it draws whatever its flash
-//! holds there: garbled glyphs of another font or size, or the erased
-//! flash past the set's files. The simulator draws a solid block, as erased
+//! holds there: garbled glyphs of another font or size, or the erased flash
+//! past the set's files. The simulator draws a solid block, as erased
 //! flash, all bits set, would: for a font the set doesn't have, a font of
-//! another glyph size, a size a gray font 0 lacks, one-byte text in font
-//! 0, and a code past the font's last glyph. A set without font 0 draws its
-//! font 0 characters so too.
+//! another glyph size, a size a multi-size gray font lacks, one-byte text
+//! in font 0, and a code past the font's last glyph. A set without font 0
+//! draws its font 0 characters so too.
 //!
 //! Gray texts read gray fonts, whose index gives each glyph; see
 //! `text.rs`.
 
-use degus_set::font::{Bitmap, GrayChar, GrayGlyph};
+use degus_set::font::{BitmapGlyph, GrayChar, GrayGlyph};
 use degus_set::icl::image::{Rgb, RgbImage};
 use degus_set::{DwinSet, FontRead};
 
@@ -23,15 +24,15 @@ use crate::draw::{Rect, blend, fill, plot, stroke};
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Mark<'a> {
     /// A glyph of the set's fonts.
-    Glyph(&'a Bitmap),
+    Glyph(&'a BitmapGlyph),
     /// A glyph of a gray font drawn at `scale` sixteenths of its size, its
     /// coverage mixing the text colour into the page.
     Gray { glyph: &'a GrayGlyph, scale: u8 },
     /// A block of `w` × `h`, all set: what the panel reads from erased
     /// flash, standing in for what it would read from elsewhere.
     Solid { w: u16, h: u16 },
-    /// A cell `w` wide that draws nothing: a gray font 0's space, or 0 wide
-    /// for a code it has no entry for.
+    /// A cell `w` wide that draws nothing: a multi-size gray font's space,
+    /// or 0 wide for a code it has no entry for.
     Blank { w: u16 },
     /// An outlined box standing in for a character the simulator can't
     /// draw: a two-byte one.
@@ -39,16 +40,19 @@ pub(crate) enum Mark<'a> {
 }
 
 impl<'a> Mark<'a> {
-    /// Character `code` as a panel reads it by `read`. A gray font 0's
-    /// glyph draws at its stored width in its cell, its space in a whole
-    /// cell whatever width its entry gives, and a code it has no entry for
-    /// draws nothing and takes no room.
+    /// Character `code` as a panel reads it by `read`. A multi-size gray
+    /// font's glyph draws at its stored width in its cell, its space in a
+    /// whole cell whatever width its entry gives, and a code it has no
+    /// entry for draws nothing and takes no room.
     pub fn read(set: &'a DwinSet, read: FontRead, code: u32) -> Self {
         let (w, h) = cell(set, read);
         let solid = Mark::Solid { w, h };
         match read {
-            FontRead::GrayFont0 { file, size } => {
-                let Some(sized) = set.gray_font0(file).and_then(|font| font.size(size)) else {
+            FontRead::MultiSizeGray { file, size } => {
+                let Some(sized) = set
+                    .multi_size_gray_font(file)
+                    .and_then(|font| font.size(size))
+                else {
                     return solid;
                 };
                 match u16::try_from(code).ok().and_then(|code| sized.get(code)) {
@@ -57,8 +61,8 @@ impl<'a> Mark<'a> {
                     None => Mark::Blank { w: 0 },
                 }
             }
-            FontRead::BitmapFont0 { width } => set
-                .bitmap_font0()
+            FontRead::MultiSizeBitmap { width } => set
+                .multi_size_bitmap_font()
                 .zip(u8::try_from(code).ok())
                 .and_then(|(font0, code)| font0.glyph(width, code))
                 .map_or(solid, Mark::Glyph),
@@ -155,20 +159,20 @@ impl<'a> Mark<'a> {
     }
 }
 
-/// The cells a panel reads by `read`, `w` × `h`: a gray font 0's size's
-/// cells, `size` × 2 `size` when the set's font lacks it, and the glyphs of
-/// a bitmap font 0's width or of a one-size read.
-// ASSUME: a bitmap font 0's glyph draws at its own size, `w` × 2 `w`,
-// whatever height the control gives.
+/// The cells a panel reads by `read`, `w` × `h`: a multi-size gray font's
+/// size's cells, `size` × 2 `size` when the set's font lacks it, and the
+/// glyphs of a multi-size bitmap font's width or of a one-size read.
+// ASSUME: a multi-size bitmap font's glyph draws at its own size, `w` × 2
+// `w`, whatever height the control gives.
 pub(crate) fn cell(set: &DwinSet, read: FontRead) -> (u16, u16) {
     match read {
-        FontRead::GrayFont0 { file, size } => set
-            .gray_font0(file)
+        FontRead::MultiSizeGray { file, size } => set
+            .multi_size_gray_font(file)
             .and_then(|font| font.size(size))
             .map_or((size.into(), 2 * u16::from(size)), |sized| {
                 (sized.width().into(), sized.height().into())
             }),
-        FontRead::BitmapFont0 { width } => (width.into(), 2 * u16::from(width)),
+        FontRead::MultiSizeBitmap { width } => (width.into(), 2 * u16::from(width)),
         FontRead::Bitmap { width, height, .. } => (width, height),
     }
 }
@@ -183,7 +187,9 @@ pub(crate) fn scaled(pixels: u16, scale: u8) -> u16 {
 mod tests {
     use std::assert_matches;
 
-    use degus_set::font::{BitmapFont, BitmapFont0, Depth, GrayEncoding, GrayFont, GrayFont0};
+    use degus_set::font::{
+        BitmapFont, Depth, GrayEncoding, GrayFont, MultiSizeBitmapFont, MultiSizeGrayFont,
+    };
     use degus_set::{Device, Size};
 
     use super::*;
@@ -192,14 +198,14 @@ mod tests {
     /// 3, 8 × 2: code 1 a dot top right over a full row.
     fn set() -> DwinSet {
         let mut set = DwinSet::new(Device::new(Size::new(20, 20)));
-        let mut font0 = BitmapFont0::new();
+        let mut font0 = MultiSizeBitmapFont::new();
         font0
-            .set(4, b'I', Bitmap::from_fn(4, 8, |x, _| x == 1))
+            .set(4, b'I', BitmapGlyph::from_fn(4, 8, |x, _| x == 1))
             .unwrap();
         set.fonts.insert(0, font0.into());
         let mut cells = BitmapFont::new(8, 2, 2);
         cells
-            .set(1, Bitmap::from_rows(8, 2, &[0x01, 0xFF]).unwrap())
+            .set(1, BitmapGlyph::from_rows(8, 2, &[0x01, 0xFF]).unwrap())
             .unwrap();
         set.fonts.insert(3, cells.into());
         set
@@ -231,9 +237,9 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_bitmap_font_0_by_width() {
+    fn reads_a_multi_size_bitmap_font_by_width() {
         let set = set();
-        let width = |width| FontRead::BitmapFont0 { width };
+        let width = |width| FontRead::MultiSizeBitmap { width };
         let mark = Mark::read(&set, width(4), 'I'.into());
         assert_matches!(mark, Mark::Glyph(_));
         assert_eq!(mark.ink(), Some((1, 2)));
@@ -246,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_gray_font_0_by_size() {
+    fn reads_a_multi_size_gray_font_by_size() {
         let mut set = set();
         let mut sized = GrayFont::new(6, 10, GrayEncoding::Ascii, Depth::Four);
         let glyph = GrayGlyph::from_fn(4, 6, 10, |x, _| if x == 1 { 255 } else { 0 });
@@ -256,10 +262,10 @@ mod tests {
         sized
             .insert(u16::from(b' '), GrayChar::Space { width: 6 })
             .unwrap();
-        let mut font = GrayFont0::new();
+        let mut font = MultiSizeGrayFont::new();
         font.insert(5, sized).unwrap();
         set.fonts.insert(23, font.into());
-        let size = |size| FontRead::GrayFont0 { file: 23, size };
+        let size = |size| FontRead::MultiSizeGray { file: 23, size };
 
         let mark = Mark::read(&set, size(5), 'I'.into());
         assert_matches!(mark, Mark::Gray { scale: 16, .. });
@@ -273,7 +279,7 @@ mod tests {
             Mark::read(&set, size(7), 'I'.into()),
             Mark::Solid { w: 7, h: 14 }
         );
-        let none = FontRead::GrayFont0 { file: 0, size: 4 };
+        let none = FontRead::MultiSizeGray { file: 0, size: 4 };
         assert_matches!(
             Mark::read(&set, none, 'I'.into()),
             Mark::Solid { w: 4, h: 8 }
@@ -287,13 +293,13 @@ mod tests {
         let black = Rgb([0, 0, 0]);
         let all = Rect::new(0, 0, 20, 20);
         let mut fb = RgbImage::new(20, 20);
-        Mark::read(&set, FontRead::BitmapFont0 { width: 4 }, 'I'.into())
+        Mark::read(&set, FontRead::MultiSizeBitmap { width: 4 }, 'I'.into())
             .draw(&mut fb, 2, 2, 0, all, white);
         assert_eq!(fb.get_pixel(3, 2), &white);
         assert_eq!(fb.get_pixel(2, 2), &black);
         // Drawn from its inked column on.
         let mut fb = RgbImage::new(20, 20);
-        Mark::read(&set, FontRead::BitmapFont0 { width: 4 }, 'I'.into())
+        Mark::read(&set, FontRead::MultiSizeBitmap { width: 4 }, 'I'.into())
             .draw(&mut fb, 2, 2, 1, all, white);
         assert_eq!(fb.get_pixel(2, 2), &white);
 

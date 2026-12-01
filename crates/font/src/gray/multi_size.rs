@@ -7,14 +7,9 @@ use super::file::{
     CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, checksum, entry, glyph_address,
     read_entry, seal,
 };
-use super::font::{GRAY_MAGIC, GrayChar, GrayEncoding, GrayFont};
+use super::font::{GrayChar, GrayEncoding, GrayFont};
 use super::glyph::{Depth, GrayGlyph};
 use crate::error::{Error, Result};
-
-/// The sizes a gray font 0 can hold: the size a control reads it at.
-pub const GRAY_FONT0_SIZES: RangeInclusive<u8> = 4..=255;
-/// The version byte of a gray font 0. Gray fonts have 1 there.
-pub const GRAY_FONT0_VERSION: u8 = 2;
 
 /// The header, which holds the table of sizes: the entry of size *s* at
 /// *s* × 8.
@@ -24,12 +19,13 @@ const SIZE_ENTRY_LEN: usize = 8;
 const SIZE_MARK: u8 = 0x5A;
 /// Entries in a size's index: one per byte.
 const CODES: usize = 0x100;
-/// The depth byte of a 4-bit gray font 0.
+/// The depth byte of a 4-bit multi-size gray font.
 const FOUR_BITS: u8 = 0;
 
-/// A gray font 0 (`DGUS_2`, version 2), as DWIN's `Font0_16.exe`
-/// ("16级灰度字库生成工具") writes it: ASCII in any of the sizes 4 to 255,
-/// each an ASCII [`GrayFont`] with 16 levels of coverage.
+/// A multi-size gray font (`DGUS_2`, version 2): ASCII in any of the sizes
+/// 4 to 255, each an ASCII [`GrayFont`] with 16 levels of coverage. DWIN
+/// calls it a gray font 0, and its `Font0_16.exe` ("16级灰度字库生成工具")
+/// writes it.
 ///
 /// The file is a 2 KB header holding a table of the sizes, then a block for
 /// each size: an index of 256 entries, as a gray font has, and the glyphs.
@@ -39,10 +35,10 @@ const FOUR_BITS: u8 = 0;
 /// back left aligned.
 ///
 /// Sizes can share a block: their table entries point at the same one, and
-/// they draw the same glyphs. The font 0 panels come with names every size
-/// from 4 to 255 so, in 17 blocks; [`GrayFont0::share`] and
-/// [`GrayFont0::fill_sizes`] make such sizes, and the file holds each block
-/// once.
+/// they draw the same glyphs. The one panels come with at file 0 names
+/// every size from 4 to 255 so, in 17 blocks; [`MultiSizeGrayFont::share`]
+/// and [`MultiSizeGrayFont::fill_sizes`] make such sizes, and the file
+/// holds each block once.
 ///
 /// Panels read it at any file number, by size: data variables and data
 /// inputs at their font size, one-byte text whose ASCII font it is at half
@@ -50,28 +46,28 @@ const FOUR_BITS: u8 = 0;
 /// encoding, and gray texts, can't read it. A size the font lacks draws
 /// garbage. Panels lay characters out by the size the control asks for, so
 /// size *s* places exactly with cells of *s* × 2*s*, as
-/// [`GrayFont0::render`] draws them, and a size drawn with another's glyphs
-/// lands a little off.
+/// [`MultiSizeGrayFont::render`] draws them, and a size drawn with
+/// another's glyphs lands a little off.
 ///
-/// `Font0_16.exe` also writes 8-bit gray fonts 0, but panels draw their
-/// pixels as if they were 4-bit, broken, so a gray font 0 here is always
-/// 4-bit.
+/// `Font0_16.exe` also writes 8-bit multi-size gray fonts, but panels draw
+/// their pixels as if they were 4-bit, broken, so a multi-size gray font
+/// here is always 4-bit.
 #[derive(Clone, PartialEq, Eq, Default)]
-pub struct GrayFont0 {
+pub struct MultiSizeGrayFont {
     /// Sizes that share a block share its font.
     sizes: BTreeMap<u8, Arc<GrayFont>>,
 }
 
-/// `GrayFont0 { sizes [8, 16] }`, and `GrayFont0 { sizes [8, 16], 10
-/// sharing }` when 10 more sizes share their glyphs: the full font is too
-/// big to print.
-impl fmt::Debug for GrayFont0 {
+/// `MultiSizeGrayFont { sizes [8, 16] }`, and `MultiSizeGrayFont { sizes
+/// [8, 16], 10 sharing }` when 10 more sizes share their glyphs: the full
+/// font is too big to print.
+impl fmt::Debug for MultiSizeGrayFont {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (shared, own): (Vec<u8>, Vec<u8>) = self
             .sizes
             .keys()
             .partition(|&&size| self.shares(size).is_some());
-        write!(f, "GrayFont0 {{ sizes {own:?}")?;
+        write!(f, "MultiSizeGrayFont {{ sizes {own:?}")?;
         if !shared.is_empty() {
             write!(f, ", {} sharing", shared.len())?;
         }
@@ -79,13 +75,18 @@ impl fmt::Debug for GrayFont0 {
     }
 }
 
-impl GrayFont0 {
-    /// A gray font 0 without sizes.
+impl MultiSizeGrayFont {
+    /// The sizes it can hold: the size a control reads it at.
+    pub const SIZES: RangeInclusive<u8> = 4..=255;
+    /// Its version byte. Gray fonts have 1 there.
+    pub const VERSION: u8 = 2;
+
+    /// A multi-size gray font without sizes.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The font of `size`. `None` when the font 0 lacks it.
+    /// The font of `size`. `None` when the font lacks it.
     pub fn size(&self, size: u8) -> Option<&GrayFont> {
         self.sizes.get(&size).map(Arc::as_ref)
     }
@@ -119,19 +120,19 @@ impl GrayFont0 {
     /// Sets the font of `size`, returning the one it replaces. Fails on a
     /// size outside 4 to 255 and on a font that isn't ASCII or isn't 4-bit.
     pub fn insert(&mut self, size: u8, font: GrayFont) -> Result<Option<GrayFont>> {
-        if !GRAY_FONT0_SIZES.contains(&size) {
-            return Err(Error::GrayFont0Size(size));
+        if !Self::SIZES.contains(&size) {
+            return Err(Error::MultiSizeGraySize(size));
         }
         if font.encoding() != GrayEncoding::Ascii {
-            return Err(Error::GrayFont0Font {
+            return Err(Error::MultiSizeGraySizeFont {
                 size,
                 reason: "its font is not an ASCII gray font",
             });
         }
         if font.depth != Depth::Four {
-            return Err(Error::GrayFont0Font {
+            return Err(Error::MultiSizeGraySizeFont {
                 size,
-                reason: "its font is not 4-bit, as panels draw a gray font 0",
+                reason: "its font is not 4-bit, as panels draw a multi-size gray font",
             });
         }
         Ok(self
@@ -142,22 +143,22 @@ impl GrayFont0 {
 
     /// Makes `size` draw the glyphs of size `with`, sharing its block,
     /// returning the font `size` had. Fails on a size outside 4 to 255, and
-    /// when the font 0 lacks `with`.
+    /// when the font lacks `with`.
     pub fn share(&mut self, size: u8, with: u8) -> Result<Option<GrayFont>> {
-        if !GRAY_FONT0_SIZES.contains(&size) {
-            return Err(Error::GrayFont0Size(size));
+        if !Self::SIZES.contains(&size) {
+            return Err(Error::MultiSizeGraySize(size));
         }
         let font = self
             .sizes
             .get(&with)
             .cloned()
-            .ok_or(Error::GrayFont0Lacks(with))?;
+            .ok_or(Error::MultiSizeGrayLacks(with))?;
         Ok(self.sizes.insert(size, font).map(Arc::unwrap_or_clone))
     }
 
-    /// Gives every size from 4 to 255 that the font 0 lacks the glyphs of
-    /// the nearest smaller size it has, or of its smallest size below that,
-    /// as the font 0 panels come with does. Then no size draws garbage,
+    /// Gives every size from 4 to 255 that the font lacks the glyphs of the
+    /// nearest smaller size it has, or of its smallest size below that, as
+    /// the one panels come with at file 0 does. Then no size draws garbage,
     /// though one drawn with another's glyphs lands a little off. It costs
     /// no flash: the header holds an entry for every size anyway.
     pub fn fill_sizes(&mut self) {
@@ -165,7 +166,7 @@ impl GrayFont0 {
             return;
         };
         let mut nearest = smallest;
-        for size in GRAY_FONT0_SIZES {
+        for size in Self::SIZES {
             if self.sizes.contains_key(&size) {
                 nearest = size;
             } else {
@@ -181,15 +182,15 @@ impl GrayFont0 {
         self.sizes.remove(&size).map(Arc::unwrap_or_clone)
     }
 
-    /// Reads a 4-bit gray font 0, as `Font0_16.exe` writes it: with its
-    /// CRC, and its length less 8. Sizes whose entries point at the same
-    /// block share it.
+    /// Reads a 4-bit multi-size gray font, as `Font0_16.exe` writes it:
+    /// with its CRC, and its length less 8. Sizes whose entries point at
+    /// the same block share it.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() <= 12 || bytes[..6] != GRAY_MAGIC {
+        if bytes.len() <= 12 || bytes[..6] != GrayFont::MAGIC {
             return Err(Error::NotGray);
         }
-        if bytes[12] != GRAY_FONT0_VERSION {
-            return Err(Error::GrayFont0Version(bytes[12]));
+        if bytes[12] != Self::VERSION {
+            return Err(Error::MultiSizeGrayVersion(bytes[12]));
         }
         if bytes.len() < HEADER_LEN {
             return Err(Error::GrayDamaged("it is shorter than its header"));
@@ -203,12 +204,12 @@ impl GrayFont0 {
             ));
         }
         if bytes[14] != FOUR_BITS {
-            return Err(Error::GrayFont0Depth(bytes[14]));
+            return Err(Error::MultiSizeGrayDepth(bytes[14]));
         }
 
-        let mut font = GrayFont0::new();
+        let mut font = MultiSizeGrayFont::new();
         let mut blocks: BTreeMap<(usize, u8, u8), Arc<GrayFont>> = BTreeMap::new();
-        for size in GRAY_FONT0_SIZES {
+        for size in Self::SIZES {
             let at = usize::from(size) * SIZE_ENTRY_LEN;
             let [mark, width, height, one, a, b, c, d]: [u8; SIZE_ENTRY_LEN] = bytes
                 [at..at + SIZE_ENTRY_LEN]
@@ -261,18 +262,19 @@ impl GrayFont0 {
         Ok(font)
     }
 
-    /// Writes the gray font 0 for file number `file`, as `Font0_16.exe`
-    /// does: the header and its table, then each size's index and glyphs, by
-    /// size, the glyphs by code, each padded to an even length. Sizes that
-    /// share a block, or hold the same glyphs, point at one block.
+    /// Writes the multi-size gray font for file number `file`, as
+    /// `Font0_16.exe` does: the header and its table, then each size's
+    /// index and glyphs, by size, the glyphs by code, each padded to an
+    /// even length. Sizes that share a block, or hold the same glyphs,
+    /// point at one block.
     ///
     /// The display stores file `file` at `file` × 256 KB in flash. A glyph
     /// must not cross a multiple of 16 MB there, so a glyph that would is
     /// moved forward to start on it. `Font0_16.exe` doesn't do this.
     pub fn to_bytes(&self, file: u16) -> Result<Vec<u8>> {
         let mut bytes = vec![0; HEADER_LEN];
-        bytes[..6].copy_from_slice(&GRAY_MAGIC);
-        bytes[12] = GRAY_FONT0_VERSION;
+        bytes[..6].copy_from_slice(&GrayFont::MAGIC);
+        bytes[12] = Self::VERSION;
         bytes[13] = u8::try_from(self.sizes.len()).expect("at most 252 sizes");
         bytes[14] = FOUR_BITS;
         let base = u64::from(file) * SLOT_SIZE;

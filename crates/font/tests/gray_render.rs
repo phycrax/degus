@@ -7,13 +7,13 @@ use degus_font::glyph::Face;
 use std::assert_matches;
 
 use degus_font::{
-    Depth, Error, GrayChar, GrayEncoding, GrayFont, GrayFont0, GrayFont0Options, GrayGlyph,
-    GrayOptions,
+    Depth, Error, GrayChar, GrayEncoding, GrayFont, GrayGlyph, GrayOptions, MultiSizeGrayFont,
+    MultiSizeGrayOptions,
 };
 use ttf::{TestFont, glyph, rect};
 
-/// A monospaced font whose em is as tall as its line and twice its
-/// advance, so that it fills a gray font 0's cells exactly at 2 px per
+/// A monospaced font whose em is as tall as its line and twice its advance,
+/// so that it fills a multi-size gray font's cells exactly at 2 px per
 /// pixel of width.
 fn face() -> Face {
     let font = TestFont {
@@ -169,10 +169,10 @@ fn gray_fonts_leave_out_what_the_font_lacks_and_take_codes_to_u_ffff() {
     );
 }
 
-/// A gray font 0 drawn unhinted from `face` in `sizes`.
-fn gray0(face: &Face, sizes: &[u8]) -> GrayFont0 {
-    let options = GrayFont0Options { hinting: false };
-    GrayFont0::render(face, sizes.iter().copied(), &options).unwrap()
+/// A multi-size gray font drawn unhinted from `face` in `sizes`.
+fn multi_size(face: &Face, sizes: &[u8]) -> MultiSizeGrayFont {
+    let options = MultiSizeGrayOptions { hinting: false };
+    MultiSizeGrayFont::render(face, sizes.iter().copied(), &options).unwrap()
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn gray_fonts_0_have_cells_of_the_size_by_twice_the_size() {
     // Size 10: 10x20 cells. The 0.5 em advance fills 10 columns and the
     // line 20 rows at 20 px per em, the baseline under row 15. Each glyph
     // is the whole cell wide, its advance filling it.
-    let font = gray0(&face(), &[10]);
+    let font = multi_size(&face(), &[10]);
     let ten = font.size(10).unwrap();
     assert_eq!((ten.width(), ten.height()), (10, 20));
     assert_eq!(ten.encoding(), GrayEncoding::Ascii);
@@ -208,7 +208,7 @@ fn gray_fonts_0_have_cells_of_the_size_by_twice_the_size() {
     assert_eq!(ten.chars().count(), 6);
 
     // Cells stay at most 255 high.
-    let font = gray0(&face(), &[4, 127, 128, 255]);
+    let font = multi_size(&face(), &[4, 127, 128, 255]);
     let sizes: Vec<(u8, u8, u8)> = font
         .sizes()
         .map(|(size, f)| (size, f.width(), f.height()))
@@ -220,7 +220,7 @@ fn gray_fonts_0_have_cells_of_the_size_by_twice_the_size() {
 }
 
 #[test]
-fn gray_font_0_glyphs_are_centred_in_their_cells() {
+fn multi_size_gray_glyphs_are_centred_in_their_cells() {
     // A proportional face with a 'W' a full em wide: the widest advance
     // fills 10 columns at 10 px per em, so the line takes the middle 10 of
     // the 20 rows, the baseline under row 12. '0', 5 px wide by its
@@ -237,7 +237,7 @@ fn gray_font_0_glyphs_are_centred_in_their_cells() {
         ],
     };
     let face = Face::new(font.build()).unwrap();
-    let font = gray0(&face, &[10]);
+    let font = multi_size(&face, &[10]);
     let ten = font.size(10).unwrap();
     assert_eq!((ten.width(), ten.height()), (10, 20));
     assert_eq!(
@@ -252,11 +252,12 @@ fn gray_font_0_glyphs_are_centred_in_their_cells() {
 
 #[test]
 fn drawn_gray_fonts_0_read_back_as_written() {
-    let font = GrayFont0::render(&face(), [8, 11, 64], &GrayFont0Options::default()).unwrap();
-    let read = GrayFont0::from_bytes(&font.to_bytes(0).unwrap()).unwrap();
+    let font =
+        MultiSizeGrayFont::render(&face(), [8, 11, 64], &MultiSizeGrayOptions::default()).unwrap();
+    let read = MultiSizeGrayFont::from_bytes(&font.to_bytes(0).unwrap()).unwrap();
     assert_eq!(read, font);
     assert_matches!(
-        GrayFont0::render(&face(), [3], &GrayFont0Options::default()),
-        Err(Error::GrayFont0Size(3))
+        MultiSizeGrayFont::render(&face(), [3], &MultiSizeGrayOptions::default()),
+        Err(Error::MultiSizeGraySize(3))
     );
 }

@@ -1,17 +1,18 @@
 use std::fmt;
 
-use super::glyph::{Bitmap, row_len};
+use super::glyph::{BitmapGlyph, row_len};
 use crate::error::{Error, Result};
 
 /// A bitmap font of one glyph size: glyphs of `width` × `height`, 1 bit
 /// per pixel, for codes 0 on, one after the other with no header. The
 /// glyph of code *c* starts at *c* × `height` × ⌈`width`/8⌉ bytes.
 ///
-/// Panels read a file this way wherever they don't read it as a font 0:
-/// data variables and data inputs at *s* × 2*s* for font size *s*, one-byte
-/// text whose ASCII font isn't a [`GrayFont0`](crate::GrayFont0) at its font
-/// width × height, and Unicode text by UTF-16 unit. A font whose glyphs are
-/// another size than the control asks for comes out garbled.
+/// Panels read a file this way wherever they don't read it by size or by
+/// width: data variables and data inputs at *s* × 2*s* for font size *s*,
+/// one-byte text whose ASCII font isn't a
+/// [`MultiSizeGrayFont`](crate::MultiSizeGrayFont) at its font width ×
+/// height, and Unicode text by UTF-16 unit. A font whose glyphs are another
+/// size than the control asks for comes out garbled.
 ///
 /// A glyph's code is the code a text control reads: the byte of one-byte
 /// text, the UTF-16 unit of Unicode text, which for ASCII is the
@@ -20,7 +21,7 @@ use crate::error::{Error, Result};
 pub struct BitmapFont {
     width: u16,
     height: u16,
-    glyphs: Vec<Bitmap>,
+    glyphs: Vec<BitmapGlyph>,
 }
 
 /// `BitmapFont(16x32, 128 glyphs, 95 drawn)`: the glyphs are too many to
@@ -45,7 +46,7 @@ impl BitmapFont {
         Self {
             width,
             height,
-            glyphs: vec![Bitmap::new(width, height); len],
+            glyphs: vec![BitmapGlyph::new(width, height); len],
         }
     }
 
@@ -72,13 +73,13 @@ impl BitmapFont {
     }
 
     /// The glyph of `code`. `None` past the font's last code.
-    pub fn glyph(&self, code: u32) -> Option<&Bitmap> {
+    pub fn glyph(&self, code: u32) -> Option<&BitmapGlyph> {
         self.glyphs.get(usize::try_from(code).ok()?)
     }
 
     /// Sets the glyph of `code`, returning the one it replaces. Fails on a
     /// code past the font's last one, and on a glyph of another size.
-    pub fn set(&mut self, code: u32, glyph: Bitmap) -> Result<Bitmap> {
+    pub fn set(&mut self, code: u32, glyph: BitmapGlyph) -> Result<BitmapGlyph> {
         let (width, height) = (self.width, self.height);
         if (glyph.width(), glyph.height()) != (width, height) {
             return Err(Error::GlyphSize {
@@ -97,7 +98,7 @@ impl BitmapFont {
     }
 
     /// Every glyph with its code, by code.
-    pub fn glyphs(&self) -> impl Iterator<Item = (u32, &Bitmap)> {
+    pub fn glyphs(&self) -> impl Iterator<Item = (u32, &BitmapGlyph)> {
         (0..).zip(&self.glyphs)
     }
 
@@ -119,7 +120,7 @@ impl BitmapFont {
         }
         let glyphs = bytes
             .chunks(len)
-            .map(|rows| Bitmap::from_rows(width, height, rows))
+            .map(|rows| BitmapGlyph::from_rows(width, height, rows))
             .collect::<Result<_>>()?;
         Ok(Self {
             width,

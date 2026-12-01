@@ -1,6 +1,6 @@
 use std::assert_matches;
 
-use degus_font::{BITMAP_FONT0_LEN, Bitmap, BitmapFont0, Error};
+use degus_font::{BitmapGlyph, Error, MultiSizeBitmapFont};
 
 /// Where the spec puts the glyph of `code` at `width`.
 fn offset(width: u8, code: u8) -> usize {
@@ -13,15 +13,15 @@ fn offset(width: u8, code: u8) -> usize {
 
 /// A glyph that differs for every width and code: a diagonal starting at a
 /// column picked by the code, and the code's bits along the top row.
-fn pattern(width: u8, code: u8) -> Bitmap {
+fn pattern(width: u8, code: u8) -> BitmapGlyph {
     let w = u16::from(width);
-    Bitmap::from_fn(w, 2 * w, |x, y| {
+    BitmapGlyph::from_fn(w, 2 * w, |x, y| {
         (x + u16::from(code)) % w == y % w || (y == 0 && x < 7 && code >> x & 1 == 1)
     })
 }
 
-fn patterned() -> BitmapFont0 {
-    let mut font = BitmapFont0::new();
+fn patterned() -> MultiSizeBitmapFont {
+    let mut font = MultiSizeBitmapFont::new();
     for width in 4..=64 {
         for code in 0..=127 {
             font.set(width, code, pattern(width, code)).unwrap();
@@ -31,9 +31,9 @@ fn patterned() -> BitmapFont0 {
 }
 
 #[test]
-fn a_blank_font_0_is_all_zeros() {
-    let bytes = BitmapFont0::new().to_bytes();
-    assert_eq!(bytes.len(), BITMAP_FONT0_LEN);
+fn a_blank_font_is_all_zeros() {
+    let bytes = MultiSizeBitmapFont::new().to_bytes();
+    assert_eq!(bytes.len(), MultiSizeBitmapFont::LEN);
     assert!(bytes.iter().all(|&b| b == 0));
 }
 
@@ -60,7 +60,7 @@ fn glyphs_sit_where_the_spec_puts_them() {
         );
     }
     // The last glyph ends the file.
-    assert_eq!(offset(64, 127) + 2 * 64 * 8, BITMAP_FONT0_LEN);
+    assert_eq!(offset(64, 127) + 2 * 64 * 8, MultiSizeBitmapFont::LEN);
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn each_width_is_a_bitmap_font_in_the_file() {
 
 #[test]
 fn rows_are_most_significant_bit_first_and_padded() {
-    let mut glyph = Bitmap::new(12, 24);
+    let mut glyph = BitmapGlyph::new(12, 24);
     glyph.set(0, 0, true);
     glyph.set(11, 0, true);
     glyph.set(8, 1, true);
@@ -95,19 +95,22 @@ fn rows_are_most_significant_bit_first_and_padded() {
 fn files_read_back_as_written() {
     let font = patterned();
     let bytes = font.to_bytes();
-    let read = BitmapFont0::from_bytes(&bytes).unwrap();
+    let read = MultiSizeBitmapFont::from_bytes(&bytes).unwrap();
     assert_eq!(read, font);
     assert_eq!(read.to_bytes(), bytes);
     assert_eq!(read.glyph(12, 103), Some(&pattern(12, 103)));
-    assert_eq!(format!("{read:?}"), "BitmapFont0 { glyphs: 7808 drawn }");
+    assert_eq!(
+        format!("{read:?}"),
+        "MultiSizeBitmapFont { glyphs: 7808 drawn }"
+    );
 }
 
 #[test]
 fn bits_past_a_glyph_s_width_are_ignored() {
-    let mut bytes = BitmapFont0::new().to_bytes();
+    let mut bytes = MultiSizeBitmapFont::new().to_bytes();
     // Width 4: one byte a row, of which the low 4 bits are past the width.
     bytes[0] = 0x9F;
-    let font = BitmapFont0::from_bytes(&bytes).unwrap();
+    let font = MultiSizeBitmapFont::from_bytes(&bytes).unwrap();
     let glyph = font.glyph(4, 0).unwrap();
     assert_eq!(glyph.as_bytes()[0], 0x90);
     assert!(glyph.get(0, 0) && !glyph.get(1, 0) && glyph.get(3, 0));
@@ -116,7 +119,7 @@ fn bits_past_a_glyph_s_width_are_ignored() {
 
 #[test]
 fn glyphs_are_listed_by_width_then_code() {
-    let font = BitmapFont0::new();
+    let font = MultiSizeBitmapFont::new();
     let mut glyphs = font.glyphs();
     let (w, code, glyph) = glyphs.next().unwrap();
     assert_eq!((w, code, glyph.width(), glyph.height()), (4, 0, 4, 8));
@@ -128,24 +131,24 @@ fn glyphs_are_listed_by_width_then_code() {
 #[test]
 fn bad_files_widths_codes_and_sizes_are_errors() {
     assert_matches!(
-        BitmapFont0::from_bytes(&vec![0; BITMAP_FONT0_LEN - 1]),
-        Err(Error::BitmapFont0Length(len)) if len == BITMAP_FONT0_LEN - 1
+        MultiSizeBitmapFont::from_bytes(&vec![0; MultiSizeBitmapFont::LEN - 1]),
+        Err(Error::MultiSizeBitmapLength(len)) if len == MultiSizeBitmapFont::LEN - 1
     );
-    let mut font = BitmapFont0::new();
+    let mut font = MultiSizeBitmapFont::new();
     assert_matches!(
-        font.set(3, 0, Bitmap::new(3, 6)),
-        Err(Error::BitmapFont0Width(3))
-    );
-    assert_matches!(
-        font.set(65, 0, Bitmap::new(65, 130)),
-        Err(Error::BitmapFont0Width(65))
+        font.set(3, 0, BitmapGlyph::new(3, 6)),
+        Err(Error::MultiSizeBitmapWidth(3))
     );
     assert_matches!(
-        font.set(8, 128, Bitmap::new(8, 16)),
-        Err(Error::BitmapFont0Code(128))
+        font.set(65, 0, BitmapGlyph::new(65, 130)),
+        Err(Error::MultiSizeBitmapWidth(65))
     );
     assert_matches!(
-        font.set(8, 65, Bitmap::new(8, 15)),
+        font.set(8, 128, BitmapGlyph::new(8, 16)),
+        Err(Error::MultiSizeBitmapCode(128))
+    );
+    assert_matches!(
+        font.set(8, 65, BitmapGlyph::new(8, 15)),
         Err(Error::GlyphSize {
             width: 8,
             height: 16,
@@ -155,14 +158,14 @@ fn bad_files_widths_codes_and_sizes_are_errors() {
     );
     assert_eq!(font.glyph(3, 0), None);
     assert_eq!(font.glyph(8, 128), None);
-    let error = font.set(8, 65, Bitmap::new(9, 16)).unwrap_err();
+    let error = font.set(8, 65, BitmapGlyph::new(9, 16)).unwrap_err();
     assert_eq!(error.to_string(), "the font's glyphs are 8x16, not 9x16");
 }
 
 #[test]
 fn bitmaps_check_their_rows() {
     assert_matches!(
-        Bitmap::from_rows(12, 2, &[0; 3]),
+        BitmapGlyph::from_rows(12, 2, &[0; 3]),
         Err(Error::Rows {
             width: 12,
             height: 2,
@@ -170,15 +173,15 @@ fn bitmaps_check_their_rows() {
             len: 3
         })
     );
-    let bitmap = Bitmap::from_rows(3, 2, &[0xA0, 0x40]).unwrap();
-    assert_eq!(format!("{bitmap:#?}"), "Bitmap(3x2)\n#.#\n.#.");
-    assert_eq!(format!("{bitmap:?}"), "Bitmap(3x2)");
+    let bitmap = BitmapGlyph::from_rows(3, 2, &[0xA0, 0x40]).unwrap();
+    assert_eq!(format!("{bitmap:#?}"), "BitmapGlyph(3x2)\n#.#\n.#.");
+    assert_eq!(format!("{bitmap:?}"), "BitmapGlyph(3x2)");
     assert!(!bitmap.is_blank());
-    assert!(Bitmap::new(0, 0).is_blank());
+    assert!(BitmapGlyph::new(0, 0).is_blank());
 }
 
 #[test]
 #[should_panic(expected = "outside a 4x8 bitmap")]
 fn setting_a_pixel_outside_panics() {
-    Bitmap::new(4, 8).set(4, 0, true);
+    BitmapGlyph::new(4, 8).set(4, 0, true);
 }

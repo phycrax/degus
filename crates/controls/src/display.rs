@@ -256,9 +256,13 @@ pub struct TextVar {
     /// Maximum text length in bytes.
     pub length: u16,
     pub encoding: Encoding,
-    /// Font for ASCII characters in the multi-byte encodings.
+    /// The font of ASCII characters, in one-byte and two-byte text alike,
+    /// read by size at half `font_height`, when it is a multi-size gray
+    /// font. Otherwise one-byte text reads them from `font`, and two-byte
+    /// text from file 0 as a multi-size bitmap font, whatever this names.
     pub ascii_font: u8,
-    /// Font for everything else.
+    /// The font of everything else, read as glyphs of `font_width` ×
+    /// `font_height`.
     pub font: u8,
     pub font_width: u8,
     pub font_height: u8,

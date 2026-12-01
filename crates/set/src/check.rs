@@ -6,7 +6,7 @@ use degus_controls::{
     InputDataType, Keyboard, MAX_DISPLAYS_PER_PAGE, MAX_PAGES, MAX_SCALE, Point, TextAlign,
     TextVar, Touch, TouchAction, VerticalAlign, key,
 };
-use degus_font::{BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS, Depth, GlyphAlign};
+use degus_font::{Depth, GlyphAlign, MultiSizeBitmapFont};
 use degus_icl::Icl;
 
 use crate::file::{
@@ -200,17 +200,19 @@ impl<'a> Checker<'a> {
                 Font::Bitmap(bitmap) if bitmap.is_empty() => {
                     self.error(at.clone(), "has no glyphs");
                 }
-                Font::Bitmap0(_) if file != 0 => self.error(
+                Font::MultiSizeBitmap(_) if file != 0 => self.error(
                     at.clone(),
-                    "panels read a bitmap font 0 by width only at file 0: give it file 0",
+                    "panels read a multi-size bitmap font by width only at file 0: give it file 0",
                 ),
                 _ => {}
             }
             let name = font.file_name(file);
             let len = match font {
                 Font::Bitmap(bitmap) => Ok(bitmap.len() * bitmap.glyph_len()),
-                Font::Bitmap0(_) => Ok(BITMAP_FONT0_LEN),
-                Font::Gray(_) | Font::Gray0(_) => font.to_bytes(file).map(|bytes| bytes.len()),
+                Font::MultiSizeBitmap(_) => Ok(MultiSizeBitmapFont::LEN),
+                Font::Gray(_) | Font::MultiSizeGray(_) => {
+                    font.to_bytes(file).map(|bytes| bytes.len())
+                }
             };
             match len {
                 Ok(len) => files.push((name, len)),
@@ -241,13 +243,14 @@ impl<'a> Checker<'a> {
                     ),
                 );
             }
-            if Role::of(name) == Role::Font0 && bytes.len() != BITMAP_FONT0_LEN {
+            if Role::of(name) == Role::Font0 && bytes.len() != MultiSizeBitmapFont::LEN {
                 self.warning(
                     Location::File(name.clone()),
                     format!(
                         "the display reads file 0 as font 0, but this is {} bytes, not the \
-                         {BITMAP_FONT0_LEN} of font 0",
-                        bytes.len()
+                         {} of a multi-size bitmap font",
+                        bytes.len(),
+                        MultiSizeBitmapFont::LEN
                     ),
                 );
             }
@@ -611,7 +614,7 @@ impl<'a> Checker<'a> {
         let cell = self.font_read(at, read, &size, &chars);
         // Panels lay a number out by `font_size` a character, and draw it
         // with the font's cells.
-        if let (FontRead::GrayFont0 { file, size }, Some((width, _))) = (read, cell)
+        if let (FontRead::MultiSizeGray { file, size }, Some((width, _))) = (read, cell)
             && width != u16::from(size)
             && data.align != Align::Left
         {
@@ -626,11 +629,16 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The cells of size `size` of the gray font 0 at `file`, of `cell`,
-    /// for messages: `font 0's size 30 cells are 28 wide`, or `font 0's
-    /// size 30 draws size 28's glyphs, 28 wide` when it shares them.
+    /// The cells of size `size` of the multi-size gray font at `file`, of
+    /// `cell`, for messages: `font 0's size 30 cells are 28 wide`, or
+    /// `font 0's size 30 draws size 28's glyphs, 28 wide` when it shares
+    /// them.
     fn cells(&self, file: u16, size: u8, cell: &str) -> String {
-        match self.set.gray_font0(file).and_then(|font| font.shares(size)) {
+        match self
+            .set
+            .multi_size_gray_font(file)
+            .and_then(|font| font.shares(size))
+        {
             Some(shared) => {
                 format!("font {file}'s size {size} draws size {shared}'s glyphs, {cell}")
             }
@@ -667,17 +675,17 @@ impl<'a> Checker<'a> {
         chars: &[u8],
     ) -> Option<(u16, u16)> {
         match read {
-            FontRead::GrayFont0 { file, size } => {
+            FontRead::MultiSizeGray { file, size } => {
                 // Without it, the display's own font 0, which panels come
                 // with.
-                let font = self.set.gray_font0(file)?;
+                let font = self.set.multi_size_gray_font(file)?;
                 let Some(sized) = font.size(size) else {
                     let sizes: Vec<String> = font.sizes().map(|(s, _)| s.to_string()).collect();
                     self.error(
                         at.clone(),
                         format!(
-                            "font {file} is a gray font 0 of sizes {}, not {size_name}, so a \
-                             panel draws garbage",
+                            "font {file} is a multi-size gray font of sizes {}, not {size_name}, \
+                             so a panel draws garbage",
                             sizes.join(", ")
                         ),
                     );
@@ -693,20 +701,20 @@ impl<'a> Checker<'a> {
                 }
                 Some((sized.width().into(), sized.height().into()))
             }
-            FontRead::BitmapFont0 { width } => {
-                if !BITMAP_FONT0_WIDTHS.contains(&width) {
+            FontRead::MultiSizeBitmap { width } => {
+                if !MultiSizeBitmapFont::WIDTHS.contains(&width) {
                     self.error(
                         at.clone(),
                         format!(
-                            "the bitmap font 0 has widths {} to {}, not {size_name}",
-                            BITMAP_FONT0_WIDTHS.start(),
-                            BITMAP_FONT0_WIDTHS.end()
+                            "the multi-size bitmap font has widths {} to {}, not {size_name}",
+                            MultiSizeBitmapFont::WIDTHS.start(),
+                            MultiSizeBitmapFont::WIDTHS.end()
                         ),
                     );
                     return None;
                 }
                 // Anything else at file 0 is an error of its own.
-                let font0 = self.set.bitmap_font0()?;
+                let font0 = self.set.multi_size_bitmap_font()?;
                 let draws = |c: u8| font0.glyph(width, c).is_some_and(|g| !g.is_blank());
                 let missing = missing(chars, draws);
                 if !missing.is_empty() {
@@ -766,18 +774,19 @@ impl<'a> Checker<'a> {
                 }
                 return Some((width, height));
             }
-            Some(Font::Bitmap0(_)) => self.error(
+            Some(Font::MultiSizeBitmap(_)) => self.error(
                 at.clone(),
                 format!(
-                    "font {file} is the set's bitmap font 0, which holds every width, but {garbled}"
+                    "font {file} is the set's multi-size bitmap font, which holds every width, but \
+                     {garbled}"
                 ),
             ),
-            Some(gray0 @ Font::Gray0(_)) => self.error(
+            Some(multi_size @ Font::MultiSizeGray(_)) => self.error(
                 at.clone(),
                 format!(
-                    "font {file} is the gray font 0 {}, which panels read by size only as the \
-                     font of numbers or as a text's ascii_font, but {garbled}",
-                    gray0.file_name(file)
+                    "font {file} is the multi-size gray font {}, which panels read by size only as \
+                     the font of numbers or as a text's ascii_font, but {garbled}",
+                    multi_size.file_name(file)
                 ),
             ),
             Some(gray @ Font::Gray(_)) => self.error(
@@ -826,7 +835,7 @@ impl<'a> Checker<'a> {
         // font 0, and its demo sets show ASCII through it.
         if two_byte
             && font != 0
-            && let Some(gray @ (Font::Gray(_) | Font::Gray0(_))) = set.fonts.get(&font)
+            && let Some(gray @ (Font::Gray(_) | Font::MultiSizeGray(_))) = set.fonts.get(&font)
         {
             self.error(
                 at.clone(),
@@ -837,20 +846,22 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
-        // The ASCII of two-byte text whose ASCII font is no gray font 0.
-        if let FontRead::BitmapFont0 { .. } = read
-            && set.bitmap_font0().is_none()
+        // The ASCII of two-byte text whose ASCII font is no multi-size gray
+        // font.
+        if let FontRead::MultiSizeBitmap { .. } = read
+            && set.multi_size_bitmap_font().is_none()
         {
             let held = match set.fonts.get(&0) {
                 Some(font0) => font0.file_name(0),
-                None => "the display's own font 0, presumably a gray font 0".into(),
+                None => "the display's own font 0, presumably a multi-size gray font".into(),
             };
             self.error(
                 at.clone(),
                 format!(
-                    "{encoding} text reads its ASCII from ascii_font {} only when that is a gray \
-                     font 0, and otherwise from file 0 as a bitmap font 0, but file 0 is {held}, \
-                     so its ASCII comes out garbled: make ascii_font a gray font 0",
+                    "{encoding} text reads its ASCII from ascii_font {} only when that is a \
+                     multi-size gray font, and otherwise from file 0 as a multi-size bitmap \
+                     font, but file 0 is {held}, so its ASCII comes out garbled: make \
+                     ascii_font a multi-size gray font",
                     text.ascii_font
                 ),
             );
@@ -858,7 +869,7 @@ impl<'a> Checker<'a> {
         }
         if let FontRead::Bitmap { file: 0, .. } = read {
             let fix = match text.encoding {
-                Encoding::Ascii => ", or make its ascii_font a gray font 0",
+                Encoding::Ascii => ", or make its ascii_font a multi-size gray font",
                 _ => "",
             };
             self.error(
@@ -905,7 +916,7 @@ impl<'a> Checker<'a> {
                     && ((cell_w != u16::from(width) && text.align != TextAlign::Left)
                         || (cell_h != u16::from(height)
                             && text.vertical_align == VerticalAlign::Center));
-                if let FontRead::GrayFont0 { file, size } = read
+                if let FontRead::MultiSizeGray { file, size } = read
                     && off
                 {
                     let cells = self.cells(file, size, &format!("{cell_w}x{cell_h}"));

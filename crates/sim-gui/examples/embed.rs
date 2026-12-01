@@ -18,7 +18,7 @@ use std::time::Duration;
 use degus_codec::{Accumulator, Address, Crc, Feed, MAX_CONTENT, MAX_FRAME, Request, Response};
 use degus_set::config::Config;
 use degus_set::controls::{Area, DataVar, KeyCode, Point, Touch, rgb565};
-use degus_set::font::{Bitmap, BitmapFont0};
+use degus_set::font::{BitmapGlyph, MultiSizeBitmapFont};
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
 use degus_set::{Device, DwinSet, Size};
@@ -197,15 +197,15 @@ fn icl(icons: &[(u16, RgbImage)]) -> Icl {
 }
 
 /// Font 0 with the digits alone, as seven segments, at `width`.
-fn digits(width: u8) -> BitmapFont0 {
+fn digits(width: u8) -> MultiSizeBitmapFont {
     // Segments a to g, bit 0 to bit 6: top, top right, bottom right,
     // bottom, bottom left, top left, middle.
     const DIGITS: [u8; 10] = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F];
     let (w, h) = (u16::from(width), 2 * u16::from(width));
     let (margin, thick) = (w / 8, w / 6);
-    let mut font = BitmapFont0::new();
+    let mut font = MultiSizeBitmapFont::new();
     for (digit, segments) in (b'0'..).zip(DIGITS) {
-        let glyph = Bitmap::from_fn(w, h, |x, y| {
+        let glyph = BitmapGlyph::from_fn(w, h, |x, y| {
             let lit = |segment: u8| segments & 1 << segment != 0;
             let row =
                 |top: u16| (top..top + thick).contains(&y) && (margin..w - margin).contains(&x);

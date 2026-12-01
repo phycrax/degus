@@ -8,8 +8,8 @@ use degus_set::controls::{
     Keyboard, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction, key,
 };
 use degus_set::font::{
-    BITMAP_FONT0_LEN, Bitmap, BitmapFont, BitmapFont0, Depth, GlyphAlign, GrayChar, GrayEncoding,
-    GrayFont, GrayFont0, GrayGlyph,
+    BitmapFont, BitmapGlyph, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+    MultiSizeBitmapFont, MultiSizeGrayFont,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
@@ -28,12 +28,13 @@ fn icl(icons: &[(u16, u32, u32)]) -> Icl {
     builder.build().unwrap()
 }
 
-/// A font 0 with a pixel in every glyph, so that every character is drawn.
-fn font0() -> BitmapFont0 {
-    let mut font = BitmapFont0::new();
+/// A multi-size bitmap font with a pixel in every glyph, so that every
+/// character is drawn.
+fn multi_size_bitmap_font() -> MultiSizeBitmapFont {
+    let mut font = MultiSizeBitmapFont::new();
     for width in 4..=64 {
         for code in 0..=127 {
-            let mut glyph = Bitmap::new(width.into(), 2 * u16::from(width));
+            let mut glyph = BitmapGlyph::new(width.into(), 2 * u16::from(width));
             glyph.set(0, 0, true);
             font.set(width, code, glyph).unwrap();
         }
@@ -60,7 +61,7 @@ fn panel() -> DwinSet {
     set.icls.insert(32, icl(&[(0, 800, 480), (1, 800, 480)]));
     set.icls.insert(40, icl(&[(0, 64, 64), (1, 64, 64)]));
     set.waes.insert(48, wae(&[0]));
-    set.fonts.insert(0, font0().into());
+    set.fonts.insert(0, multi_size_bitmap_font().into());
 
     let home = set.controls.page_mut(0);
     home.touch.push(Touch::new(
@@ -547,9 +548,9 @@ fn reads_files_as_the_display_does() {
 #[test]
 fn reads_font_0_by_its_number_and_length() {
     let device = Device::new(SCREEN);
-    let font = font0();
+    let font = multi_size_bitmap_font();
     let read = DwinSet::from_files([File::new("0.bin", font.to_bytes())], device).unwrap();
-    assert_eq!(read.bitmap_font0(), Some(&font));
+    assert_eq!(read.multi_size_bitmap_font(), Some(&font));
     assert!(read.files.is_empty());
     // Written back under DWIN's name, first: it is file 0.
     assert_eq!(read.to_files().unwrap()[0].name, "0_DWIN_ASC.HZK");
@@ -563,7 +564,8 @@ fn reads_font_0_by_its_number_and_length() {
         check(&short),
         [format!(
             "warning: 0_DWIN_ASC.HZK: the display reads file 0 as font 0, but this is 1000 \
-             bytes, not the {BITMAP_FONT0_LEN} of font 0"
+             bytes, not the {} of a multi-size bitmap font",
+            MultiSizeBitmapFont::LEN
         )]
     );
 
@@ -618,19 +620,19 @@ fn checks_how_controls_read_font_0() {
     assert_eq!(
         check(&set),
         [
-            "error: page 0, display control 1: the bitmap font 0 has widths 4 to 64, not \
+            "error: page 0, display control 1: the multi-size bitmap font has widths 4 to 64, not \
              font_size 3",
             "error: page 0, display control 2: 8-bit text reads font 0 as glyphs of one size, \
              but font 0 holds many sizes, so its characters would come out garbled: give it a \
-             font of 16x16, or make its ascii_font a gray font 0",
+             font of 16x16, or make its ascii_font a multi-size gray font",
             "error: page 0, display control 3: Unicode text reads font 0 as glyphs of one size, \
              but font 0 holds many sizes, so its characters would come out garbled: give it a \
              font of 16x16",
-            "error: page 0, display control 4: the bitmap font 0 has widths 4 to 64, not half \
-             its font_height, 65",
+            "error: page 0, display control 4: the multi-size bitmap font has widths 4 to 64, not \
+             half its font_height, 65",
             "warning: page 0, display control 6: font is 0, but font 0 holds only ASCII: it \
              has no GBK characters",
-            "error: page 1, touch control 0: the bitmap font 0 has widths 4 to 64, not \
+            "error: page 1, touch control 0: the multi-size bitmap font has widths 4 to 64, not \
              font_size 70",
         ]
     );
@@ -642,7 +644,7 @@ fn checks_controls_against_their_bitmap_fonts() {
     // Font 15: 16 x 32 digits but '7'. Font 16: 8 x 16, blank.
     let mut digits = BitmapFont::new(16, 32, 128);
     for code in b"012345689".iter().copied() {
-        let mut glyph = Bitmap::new(16, 32);
+        let mut glyph = BitmapGlyph::new(16, 32);
         glyph.set(0, 0, true);
         digits.set(code.into(), glyph).unwrap();
     }
@@ -672,8 +674,8 @@ fn checks_controls_against_their_bitmap_fonts() {
     home.display.push(number(40, 8).into());
     home.display.push(number(48, 8).into());
     // One-byte text reads it at font_width x font_height. Two-byte text
-    // reads its ASCII from the bitmap font 0 at file 0 instead, whatever
-    // its ascii_font.
+    // reads its ASCII from the multi-size bitmap font at file 0 instead,
+    // whatever its ascii_font.
     home.display
         .push(text(Encoding::Ascii, 0, 15, 16, 32).into());
     home.display
@@ -719,7 +721,7 @@ fn checks_controls_against_their_bitmap_fonts() {
 fn reads_bitmap_fonts_by_their_names() {
     let device = Device::new(SCREEN);
     let mut font = BitmapFont::new(16, 32, 128);
-    let mut glyph = Bitmap::new(16, 32);
+    let mut glyph = BitmapGlyph::new(16, 32);
     glyph.set(3, 4, true);
     font.set(b'0'.into(), glyph).unwrap();
     let mut set = DwinSet::new(device);
@@ -763,13 +765,13 @@ fn reads_bitmap_fonts_by_their_names() {
 #[test]
 fn checks_that_the_set_s_font_0_draws_what_numbers_need() {
     let mut set = panel();
-    let Some(Font::Bitmap0(font)) = set.fonts.get_mut(&0) else {
-        panic!("the panel has a bitmap font 0");
+    let Some(Font::MultiSizeBitmap(font)) = set.fonts.get_mut(&0) else {
+        panic!("the panel has a multi-size bitmap font");
     };
     for code in *b"7-g" {
-        font.set(12, code, Bitmap::new(12, 24)).unwrap();
+        font.set(12, code, BitmapGlyph::new(12, 24)).unwrap();
     }
-    font.set(16, b'*', Bitmap::new(16, 32)).unwrap();
+    font.set(16, b'*', BitmapGlyph::new(16, 32)).unwrap();
     let number = |data_type, decimal_digits, unit: &str, font_size| DataVar {
         position: Point::new(10, 10),
         data_type,
@@ -930,10 +932,10 @@ fn rejects_gray_fonts_that_do_not_read() {
     );
 }
 
-/// A gray font 0 of sizes 8 and 16, in `s` x 2 `s` cells, with a pixel in
-/// every printable character's glyph, so that every one is drawn.
-fn gray_font0() -> GrayFont0 {
-    let mut font = GrayFont0::new();
+/// A multi-size gray font of sizes 8 and 16, in `s` x 2 `s` cells, with a
+/// pixel in every printable character's glyph, so that every one is drawn.
+fn multi_size_gray_font() -> MultiSizeGrayFont {
+    let mut font = MultiSizeGrayFont::new();
     for size in [8, 16] {
         let mut sized = GrayFont::new(size, 2 * size, GrayEncoding::Ascii, Depth::Four);
         for code in b'!'..=b'~' {
@@ -951,28 +953,31 @@ fn gray_font0() -> GrayFont0 {
 #[test]
 fn reads_and_writes_gray_fonts_0_at_any_number() {
     let mut set = panel();
-    set.fonts.insert(0, gray_font0().into());
-    set.fonts.insert(23, gray_font0().into());
+    set.fonts.insert(0, multi_size_gray_font().into());
+    set.fonts.insert(23, multi_size_gray_font().into());
 
     let files = set.to_files().unwrap();
-    for (file, name) in [(0, "0_gray0.bin"), (23, "23_gray0.bin")] {
+    for (file, name) in [(0, "0_gray_sizes.bin"), (23, "23_gray_sizes.bin")] {
         let found = files.iter().find(|f| f.name == name).unwrap();
-        assert_eq!(found.bytes, gray_font0().to_bytes(file).unwrap());
+        assert_eq!(found.bytes, multi_size_gray_font().to_bytes(file).unwrap());
     }
     let read = DwinSet::from_files(files, set.device).unwrap();
     assert_eq!(read, set);
 
     // Font0_16 saves it under any name: the header says what it is.
     let device = Device::new(SCREEN);
-    let named = File::new("0_numbers.BIN", gray_font0().to_bytes(0).unwrap());
+    let named = File::new("0_numbers.BIN", multi_size_gray_font().to_bytes(0).unwrap());
     let read = DwinSet::from_files([named], device).unwrap();
-    assert_eq!(read.gray_font0(0), Some(&gray_font0()));
+    assert_eq!(read.multi_size_gray_font(0), Some(&multi_size_gray_font()));
     assert!(read.files.is_empty());
 
-    // A bitmap font 0 and a gray one are both file 0.
+    // A multi-size bitmap font and a gray one are both file 0.
     let two = [
-        File::new("0_DWIN_ASC.HZK", font0().to_bytes()),
-        File::new("0_gray0.bin", gray_font0().to_bytes(0).unwrap()),
+        File::new("0_DWIN_ASC.HZK", multi_size_bitmap_font().to_bytes()),
+        File::new(
+            "0_gray_sizes.bin",
+            multi_size_gray_font().to_bytes(0).unwrap(),
+        ),
     ];
     assert_matches!(
         DwinSet::from_files(two, device),
@@ -980,15 +985,15 @@ fn reads_and_writes_gray_fonts_0_at_any_number() {
     );
 
     // A damaged one, and an 8-bit one, which panels draw broken.
-    let good = gray_font0().to_bytes(0).unwrap();
+    let good = multi_size_gray_font().to_bytes(0).unwrap();
     let mut damaged = good.clone();
     damaged[0x900] ^= 1;
     let mut eight_bit = good;
     eight_bit[14] = 1;
     for bytes in [damaged, eight_bit] {
         assert_matches!(
-            DwinSet::from_files([File::new("0_gray0.bin", bytes)], device),
-            Err(Error::GrayFont { name, .. }) if name == "0_gray0.bin"
+            DwinSet::from_files([File::new("0_gray_sizes.bin", bytes)], device),
+            Err(Error::GrayFont { name, .. }) if name == "0_gray_sizes.bin"
         );
     }
 }
@@ -998,12 +1003,12 @@ fn checks_controls_against_gray_fonts_0() {
     let mut set = panel();
     // Font 0: sizes 8, without '7', and 16. Font 23: size 16 in cells
     // wider than 16, as Font0_16.exe makes them.
-    let mut font0 = gray_font0();
+    let mut font0 = multi_size_gray_font();
     let mut eight = font0.remove(8).unwrap();
     eight.remove(u16::from(b'7'));
     font0.insert(8, eight).unwrap();
     set.fonts.insert(0, font0.into());
-    let mut wide = GrayFont0::new();
+    let mut wide = MultiSizeGrayFont::new();
     let mut cells = GrayFont::new(22, 32, GrayEncoding::Ascii, Depth::Four);
     for digit in b'0'..=b'9' {
         let glyph = GrayGlyph::from_fn(22, 22, 32, |x, y| if x == y { 255 } else { 0 });
@@ -1058,8 +1063,8 @@ fn checks_controls_against_gray_fonts_0() {
     // 10-11: cells wider than the size, and a gray text.
     home.display.push(number(23, 16, Align::Right).into());
     home.display.push(gray_text(0).into());
-    // 12: two-byte text whose ascii_font is no gray font 0 reads file 0 as
-    // a bitmap font 0, whatever file 0 holds.
+    // 12: two-byte text whose ascii_font is no multi-size gray font reads
+    // file 0 as a multi-size bitmap font, whatever file 0 holds.
     home.display
         .push(text(Encoding::Gbk, 5, 5, (24, 24), 40).into());
 
@@ -1067,26 +1072,28 @@ fn checks_controls_against_gray_fonts_0() {
         check(&set),
         [
             "warning: page 0, display control 2: font 0 draws nothing for '7' at size 8",
-            "error: page 0, display control 3: font 0 is a gray font 0 of sizes 8, 16, not \
-             font_size 12, so a panel draws garbage",
-            "error: page 0, display control 5: font 0 is a gray font 0 of sizes 8, 16, not half \
-             its font_height, 12, so a panel draws garbage",
+            "error: page 0, display control 3: font 0 is a multi-size gray font of sizes 8, 16, \
+             not font_size 12, so a panel draws garbage",
+            "error: page 0, display control 5: font 0 is a multi-size gray font of sizes 8, 16, \
+             not half its font_height, 12, so a panel draws garbage",
             "error: page 0, display control 6: its characters are 16 high, taller than its \
              10-high box, so panels draw none of it",
             "warning: page 0, display control 7: panels align it by its font size, 20x32, but \
              font 0's size 16 cells are 16x32, so it lands off",
-            "error: page 0, display control 8: font 23 is the gray font 0 23_gray0.bin, which \
-             panels read by size only as the font of numbers or as a text's ascii_font, but it \
-             is read as 16x16 glyphs here, so its characters would come out garbled",
-            "error: page 0, display control 9: font 0 is a gray font 0 of sizes 8, 16, not half \
-             its font_height, 12, so a panel draws garbage",
+            "error: page 0, display control 8: font 23 is the multi-size gray font \
+             23_gray_sizes.bin, which panels read by size only as the font of numbers or as a \
+             text's ascii_font, but it is read as 16x16 glyphs here, so its characters would come \
+             out garbled",
+            "error: page 0, display control 9: font 0 is a multi-size gray font of sizes 8, 16, \
+             not half its font_height, 12, so a panel draws garbage",
             "warning: page 0, display control 10: font 23's size 16 cells are 22 wide, but \
              panels align a number by its font_size, 16 a character, so it lands off",
-            "error: page 0, display control 11: font 0 is 0_gray0.bin, not a gray font, so the \
-             text draws nothing",
+            "error: page 0, display control 11: font 0 is 0_gray_sizes.bin, not a gray font, so \
+             the text draws nothing",
             "error: page 0, display control 12: GBK text reads its ASCII from ascii_font 5 only \
-             when that is a gray font 0, and otherwise from file 0 as a bitmap font 0, but file 0 \
-             is 0_gray0.bin, so its ASCII comes out garbled: make ascii_font a gray font 0",
+             when that is a multi-size gray font, and otherwise from file 0 as a multi-size bitmap \
+             font, but file 0 is 0_gray_sizes.bin, so its ASCII comes out garbled: make ascii_font \
+             a multi-size gray font",
         ]
     );
 }
@@ -1215,7 +1222,7 @@ fn checks_sizes_that_share_glyphs() {
     // A filled font 0 draws every size: size 12 draws size 8's glyphs, in
     // cells 8 wide, so a right-aligned number lands off, but draws.
     let mut set = panel();
-    let mut font0 = gray_font0();
+    let mut font0 = multi_size_gray_font();
     font0.fill_sizes();
     set.fonts.insert(0, font0.into());
     let number = |align| DataVar {
@@ -1237,6 +1244,9 @@ fn checks_sizes_that_share_glyphs() {
     );
     // It writes no bigger than the sizes it holds.
     let files = set.to_files().unwrap();
-    let font0 = files.iter().find(|f| f.name == "0_gray0.bin").unwrap();
-    assert_eq!(font0.bytes.len(), gray_font0().to_bytes(0).unwrap().len());
+    let font0 = files.iter().find(|f| f.name == "0_gray_sizes.bin").unwrap();
+    assert_eq!(
+        font0.bytes.len(),
+        multi_size_gray_font().to_bytes(0).unwrap().len()
+    );
 }

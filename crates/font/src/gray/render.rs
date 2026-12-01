@@ -4,13 +4,13 @@ use degus_glyph::{Face, Glyph, Hinting};
 
 use super::font::{GrayChar, GrayEncoding, GrayFont};
 use super::glyph::{Depth, GrayGlyph};
-use super::multi_size::{GRAY_FONT0_SIZES, GrayFont0};
+use super::multi_size::MultiSizeGrayFont;
 use crate::error::{Error, Result};
 
 /// The last code a gray font holds: its codes are 16-bit.
 const LAST_CODE: u32 = 0xFFFF;
 
-/// The characters a gray font 0 draws: printable ASCII, `!` to `~`.
+/// What a multi-size gray font draws: printable ASCII, `!` to `~`.
 const PRINTABLE: RangeInclusive<u8> = 0x21..=0x7E;
 
 /// How [`GrayFont::render`] draws a gray font.
@@ -164,23 +164,24 @@ impl GrayFont {
     }
 }
 
-/// How [`GrayFont0::render`] draws a gray font 0.
+/// How [`MultiSizeGrayFont::render`] draws a multi-size gray font.
 #[derive(Debug, Clone, PartialEq)]
-pub struct GrayFont0Options {
+pub struct MultiSizeGrayOptions {
     /// Hints the outlines lightly, for gray pixels.
     pub hinting: bool,
 }
 
-impl Default for GrayFont0Options {
+impl Default for MultiSizeGrayOptions {
     /// Hinted.
     fn default() -> Self {
         Self { hinting: true }
     }
 }
 
-impl GrayFont0 {
-    /// Draws a gray font 0 in each of `sizes` from a TrueType or OpenType
-    /// font, laid out so that panels place every character exactly:
+impl MultiSizeGrayFont {
+    /// Draws a multi-size gray font in each of `sizes` from a TrueType or
+    /// OpenType font, laid out so that panels place every character
+    /// exactly:
     ///
     /// - Size *s* has cells of *s* × 2*s*, at most 255 high. Panels count *s*
     ///   per character when they align numbers and text, and one-byte text
@@ -202,7 +203,7 @@ impl GrayFont0 {
     pub fn render(
         face: &Face,
         sizes: impl IntoIterator<Item = u8>,
-        options: &GrayFont0Options,
+        options: &MultiSizeGrayOptions,
     ) -> Result<Self> {
         let hinting = if options.hinting {
             Hinting::Smooth
@@ -210,10 +211,10 @@ impl GrayFont0 {
             Hinting::None
         };
         let printable: Vec<char> = PRINTABLE.map(char::from).collect();
-        let mut font = GrayFont0::new();
+        let mut font = MultiSizeGrayFont::new();
         for size in sizes {
-            if !GRAY_FONT0_SIZES.contains(&size) {
-                return Err(Error::GrayFont0Size(size));
+            if !Self::SIZES.contains(&size) {
+                return Err(Error::MultiSizeGraySize(size));
             }
             let w = size;
             let h = u8::try_from(2 * u16::from(size)).unwrap_or(u8::MAX);
@@ -249,7 +250,7 @@ impl GrayFont0 {
                 sized.insert(code.into(), char).expect("an ASCII code");
             }
             font.insert(size, sized)
-                .expect("a size of a gray font 0, ASCII and 4-bit");
+                .expect("a size of a multi-size gray font, ASCII and 4-bit");
         }
         Ok(font)
     }

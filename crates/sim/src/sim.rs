@@ -424,7 +424,7 @@ impl Sim {
                 notes.push(note);
             }
             // The display's own font 0, which the set doesn't hold.
-            if matches!(read, FontRead::GrayFont0 { file: 0, .. })
+            if matches!(read, FontRead::MultiSizeGray { file: 0, .. })
                 && !self.set.fonts.contains_key(&0)
             {
                 uses_font0 = true;
@@ -448,8 +448,8 @@ impl Sim {
     fn read_note(&self, at: &str, read: FontRead) -> Option<String> {
         let set = &self.set;
         match read {
-            FontRead::GrayFont0 { file, size } => {
-                let font = set.gray_font0(file)?;
+            FontRead::MultiSizeGray { file, size } => {
+                let font = set.multi_size_gray_font(file)?;
                 font.size(size).is_none().then(|| {
                     format!(
                         "{at}: font {file} has no size {size}, so a panel draws garbage; its \
@@ -457,11 +457,11 @@ impl Sim {
                     )
                 })
             }
-            FontRead::BitmapFont0 { .. } => match set.fonts.get(&0) {
-                Some(Font::Bitmap0(_)) | None => None,
+            FontRead::MultiSizeBitmap { .. } => match set.fonts.get(&0) {
+                Some(Font::MultiSizeBitmap(_)) | None => None,
                 Some(other) => Some(format!(
-                    "{at}: font 0 is {}, which a panel reads here as a bitmap font 0, garbled; \
-                     its characters draw as solid blocks",
+                    "{at}: font 0 is {}, which a panel reads here as a multi-size bitmap font, \
+                     garbled; its characters draw as solid blocks",
                     other.file_name(0)
                 )),
             },

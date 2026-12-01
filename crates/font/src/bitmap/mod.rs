@@ -6,5 +6,5 @@ mod glyph;
 mod multi_size;
 
 pub use font::BitmapFont;
-pub use glyph::Bitmap;
-pub use multi_size::{BITMAP_FONT0_CODES, BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS, BitmapFont0};
+pub use glyph::BitmapGlyph;
+pub use multi_size::MultiSizeBitmapFont;

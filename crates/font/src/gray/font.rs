@@ -7,11 +7,6 @@ use super::file::{
 use super::glyph::{Depth, GrayGlyph, read_glyph, write_glyph};
 use crate::error::{Error, Result};
 
-/// The magic a gray font starts with, which WAE files share.
-pub const GRAY_MAGIC: [u8; 6] = *b"DGUS_2";
-/// The version byte of gray fonts. WAE files have 3 there.
-pub const GRAY_VERSION: u8 = 1;
-
 const HEADER_LEN: usize = 0x100;
 
 /// A gray font (`DGUS_2`): glyphs with 16 or 256 levels of coverage, which
@@ -133,6 +128,11 @@ impl GrayEncoding {
 }
 
 impl GrayFont {
+    /// The magic a gray font starts with, which WAE files share.
+    pub const MAGIC: [u8; 6] = *b"DGUS_2";
+    /// The version byte of gray fonts. WAE files have 3 there.
+    pub const VERSION: u8 = 1;
+
     /// An empty font whose glyphs are `width` × `height`.
     pub fn new(width: u8, height: u8, encoding: GrayEncoding, depth: Depth) -> Self {
         Self {
@@ -224,10 +224,10 @@ impl GrayFont {
     /// whose glyph would start at the end of the file has no glyph, as
     /// fontbit4 writes the codes from FFF0 on.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < HEADER_LEN || bytes[..6] != GRAY_MAGIC {
+        if bytes.len() < HEADER_LEN || bytes[..6] != Self::MAGIC {
             return Err(Error::NotGray);
         }
-        if bytes[12] != GRAY_VERSION {
+        if bytes[12] != Self::VERSION {
             return Err(Error::GrayVersion(bytes[12]));
         }
         let encoding =
@@ -289,8 +289,8 @@ impl GrayFont {
         let entries = self.encoding.entries();
         let glyphs_start = HEADER_LEN + ENTRY_LEN * entries;
         let mut bytes = vec![0; glyphs_start];
-        bytes[..6].copy_from_slice(&GRAY_MAGIC);
-        bytes[12] = GRAY_VERSION;
+        bytes[..6].copy_from_slice(&Self::MAGIC);
+        bytes[12] = Self::VERSION;
         let count = u16::try_from(self.glyphs().count()).map_err(|_| Error::GrayTooLarge)?;
         bytes[13..15].copy_from_slice(&count.to_be_bytes());
         bytes[15] = self.encoding.code_size();

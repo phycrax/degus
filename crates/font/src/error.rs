@@ -1,4 +1,4 @@
-use crate::bitmap::BITMAP_FONT0_LEN;
+use crate::bitmap::MultiSizeBitmapFont;
 use crate::gray::GrayEncoding;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -13,12 +13,15 @@ pub enum Error {
         expected: usize,
         len: usize,
     },
-    #[error("a bitmap font 0 is {BITMAP_FONT0_LEN} bytes long, not {0}")]
-    BitmapFont0Length(usize),
-    #[error("a bitmap font 0 has widths 4 to 64, not {0}")]
-    BitmapFont0Width(u8),
-    #[error("a bitmap font 0 has codes 0 to 127, not {0}")]
-    BitmapFont0Code(u8),
+    #[error(
+        "a multi-size bitmap font is {expected} bytes long, not {0}",
+        expected = MultiSizeBitmapFont::LEN
+    )]
+    MultiSizeBitmapLength(usize),
+    #[error("a multi-size bitmap font has widths 4 to 64, not {0}")]
+    MultiSizeBitmapWidth(u8),
+    #[error("a multi-size bitmap font has codes 0 to 127, not {0}")]
+    MultiSizeBitmapCode(u8),
     #[error("the font's glyphs are {width}x{height}, not {got_width}x{got_height}")]
     GlyphSize {
         width: u16,
@@ -62,18 +65,18 @@ pub enum Error {
     },
     #[error("the gray font is too large: over 65535 glyphs or 256 MB")]
     GrayTooLarge,
-    #[error("gray font 0 version {0} is not supported, only 2")]
-    GrayFont0Version(u8),
+    #[error("multi-size gray font version {0} is not supported, only 2")]
+    MultiSizeGrayVersion(u8),
     #[error(
-        "gray font 0 depth {0} is not supported: panels draw a gray font 0 in 16 levels, depth 0"
+        "multi-size gray font depth {0} is not supported: panels draw them in 16 levels, depth 0"
     )]
-    GrayFont0Depth(u8),
-    #[error("a gray font 0 has sizes 4 to 255, not {0}")]
-    GrayFont0Size(u8),
-    #[error("gray font 0 size {size}: {reason}")]
-    GrayFont0Font { size: u8, reason: &'static str },
-    #[error("the gray font 0 has no size {0} whose glyphs to share")]
-    GrayFont0Lacks(u8),
+    MultiSizeGrayDepth(u8),
+    #[error("a multi-size gray font has sizes 4 to 255, not {0}")]
+    MultiSizeGraySize(u8),
+    #[error("multi-size gray font size {size}: {reason}")]
+    MultiSizeGraySizeFont { size: u8, reason: &'static str },
+    #[error("the multi-size gray font has no size {0} whose glyphs to share")]
+    MultiSizeGrayLacks(u8),
     #[cfg(feature = "render")]
     #[error("gray glyphs: {0}")]
     GrayRender(#[source] degus_glyph::Error),

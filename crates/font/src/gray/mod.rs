@@ -8,8 +8,8 @@ mod multi_size;
 #[cfg(feature = "render")]
 mod render;
 
-pub use font::{GRAY_MAGIC, GRAY_VERSION, GlyphAlign, GrayChar, GrayEncoding, GrayFont};
+pub use font::{GlyphAlign, GrayChar, GrayEncoding, GrayFont};
 pub use glyph::{Depth, GrayGlyph};
-pub use multi_size::{GRAY_FONT0_SIZES, GRAY_FONT0_VERSION, GrayFont0};
+pub use multi_size::MultiSizeGrayFont;
 #[cfg(feature = "render")]
-pub use render::{GrayFont0Options, GrayOptions};
+pub use render::{GrayOptions, MultiSizeGrayOptions};

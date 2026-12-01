@@ -52,16 +52,16 @@ Display controls:
   Overlay mode 1 draws like overlay mode 0. (`render.rs`)
 - A data variable shows only the lowest `integer_digits` digits of the
   integer part. A float that is not finite shows `-`. (`number.rs`)
-- A bitmap font 0's glyphs, read by width, draw at their own size, *w* ×
-  2*w*, whatever height the control gives. (`font.rs`)
+- A multi-size bitmap font's glyphs, read by width, draw at their own
+  size, *w* × 2*w*, whatever height the control gives. (`font.rs`)
 - In the two-byte encodings, ASCII counts its size, half the font height,
   when a line is aligned, and lines advance by `font_height`. A panel
   counted half the font, tried only with square fonts, and advanced 24 ×
   48 text by 48, as its ASCII's cells are high too. (`text.rs`)
 - In proportional text, a glyph that draws nothing takes half the font
-  height: a panel's space came out 23 to 25 px at 16 × 48. A gray font 0's
-  space takes its cell, which is half the font height in the fonts degus
-  draws. (`text.rs`)
+  height: a panel's space came out 23 to 25 px at 16 × 48. A multi-size
+  gray font's space takes its cell, which is half the font height in the
+  fonts degus draws. (`text.rs`)
 - In text displays, a line feed alone starts a line and a carriage return
   alone draws nothing; CR LF together break the line as the guide says.
   (`text.rs`)
@@ -140,19 +140,20 @@ mirrored, so the panel showed which file it read. degus-re's
 `DwinSet::number_font` and `DwinSet::text_font` say which font each
 control reads, and how.
 
-- A gray font 0 is read by size, at any file number: data variables and
-  data inputs at their font size, one-byte text through its
+- A multi-size gray font is read by size, at any file number: data
+  variables and data inputs at their font size, one-byte text through its
   `ascii_font` at half the font height, whatever its `font`, and the ASCII
   of two-byte text through its `ascii_font`. A size it lacks draws
   garbage. (`font.rs`)
-- A bitmap font 0 is read by width, at file 0 only, by numbers and the
-  ASCII of two-byte text. (`font.rs`)
+- A multi-size bitmap font is read by width, at file 0 only, by numbers
+  and the ASCII of two-byte text. (`font.rs`)
 - Anything else is read as glyphs of one size, *W* × *H*: glyph *code* at
   *code* × *H* × ⌈*W*/8⌉ bytes from the start of the font's file, from code
   0, a `BitmapFont`: by numbers at `font_size` × 2 `font_size`, by
-  one-byte text whose `ascii_font` is no gray font 0 at `font_width` ×
-  `font_height` (font 0 too, so a bitmap font 0 comes out garbled), and by
-  Unicode text by UTF-16 unit. (`font.rs`, `text.rs`)
+  one-byte text whose `ascii_font` is no multi-size gray font at
+  `font_width` × `font_height` (font 0 too, so a multi-size bitmap font
+  comes out garbled), and by Unicode text by UTF-16 unit. (`font.rs`,
+  `text.rs`)
 - Each character takes its font's cell, its glyph at the cell's left.
   A number is laid out in a field of `integer_digits` + `decimal_digits`
   (+ 1 for the point) + the unit's length characters, `font_size` each,
@@ -170,12 +171,12 @@ control reads, and how.
   other way round. Either way, `char_spacing` adds to every character's
   advance, but doesn't count when a text display aligns a line. (`text.rs`)
 - Two-byte text reads its ASCII at half the font height, as one-byte text
-  does: from `ascii_font` by size when it is a gray font 0, and otherwise
-  from file 0 as a bitmap font 0, by width, whatever `ascii_font` names and
-  whatever file 0 holds. (`degus-set`)
-- In a gray font 0, a code without an entry draws nothing and takes no
-  room, in text and numbers alike, and a space takes a whole cell whatever
-  width its entry gives. (`font.rs`)
+  does: from `ascii_font` by size when it is a multi-size gray font, and
+  otherwise from file 0 as a multi-size bitmap font, by width, whatever
+  `ascii_font` names and whatever file 0 holds. (`degus-set`)
+- In a multi-size gray font, a code without an entry draws nothing and
+  takes no room, in text and numbers alike, and a space takes a whole cell
+  whatever width its entry gives. (`font.rs`)
 - Text displays draw alignment 3, right to left, centred, and end text at
   `00 00` or `FF FF` wherever the mark starts. (`text.rs`)
 - Data inputs read their font as data variables do, and draw what is typed

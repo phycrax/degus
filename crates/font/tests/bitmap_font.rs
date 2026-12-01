@@ -1,11 +1,11 @@
 use std::assert_matches;
 
-use degus_font::{Bitmap, BitmapFont, Error};
+use degus_font::{BitmapFont, BitmapGlyph, Error};
 
 /// A glyph that differs for every code: the code's bits along the top row
 /// and a pixel down the left side.
-fn pattern(width: u16, height: u16, code: u32) -> Bitmap {
-    Bitmap::from_fn(width, height, |x, y| {
+fn pattern(width: u16, height: u16, code: u32) -> BitmapGlyph {
+    BitmapGlyph::from_fn(width, height, |x, y| {
         (y == 0 && code >> x & 1 == 1) || (x == 0 && u32::from(y) == code % u32::from(height))
     })
 }
@@ -79,14 +79,14 @@ fn bad_files_sizes_and_codes_are_errors() {
     );
     let mut font = BitmapFont::new(8, 16, 128);
     assert_matches!(
-        font.set(128, Bitmap::new(8, 16)),
+        font.set(128, BitmapGlyph::new(8, 16)),
         Err(Error::Code {
             code: 128,
             len: 128
         })
     );
     assert_matches!(
-        font.set(65, Bitmap::new(8, 15)),
+        font.set(65, BitmapGlyph::new(8, 15)),
         Err(Error::GlyphSize {
             width: 8,
             height: 16,
@@ -94,7 +94,7 @@ fn bad_files_sizes_and_codes_are_errors() {
             got_height: 15
         })
     );
-    let error = font.set(200, Bitmap::new(8, 16)).unwrap_err();
+    let error = font.set(200, BitmapGlyph::new(8, 16)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "the font has 128 glyphs, for codes 0 to 127, not 200"

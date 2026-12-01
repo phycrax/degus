@@ -5,19 +5,19 @@
 //! [`Sim`] runs any set: one built in Rust, or one read with
 //! [`DwinSet::read`] from a `DWIN_SET` folder, including one made by DWIN's
 //! tools. It draws what the set holds: the icons as the JPEGs the display
-//! stores, and characters from the set's fonts as a panel reads them,
-//! which [`DwinSet::number_font`] and [`DwinSet::text_font`] say: a gray
-//! font 0 by size, a bitmap font 0 by width, anything else as glyphs of
-//! the control's size, each character in its font's cell, laid out as a
-//! panel lays it out. Where a panel would read anything else, such as a
-//! size a gray font 0 lacks, one-byte text in a bitmap font 0, a font the
-//! set lacks or one of another glyph size, it draws whatever its flash
-//! holds there; the simulator draws solid blocks, as erased flash would.
-//! Two-byte characters of text displays draw as outlined boxes. Gray texts
-//! draw with the set's gray fonts, their glyphs' coverage mixing the text
-//! colour into the page; one whose font is not a gray font of the set
-//! draws its box solid. That, and controls the simulator does not run, are
-//! reported once, when their page is shown.
+//! stores, and characters from the set's fonts as a panel reads them, which
+//! [`DwinSet::number_font`] and [`DwinSet::text_font`] say: a multi-size
+//! gray font by size, a multi-size bitmap font by width, anything else as
+//! glyphs of the control's size, each character in its font's cell, laid
+//! out as a panel lays it out. Where a panel would read anything else, such
+//! as a size a multi-size gray font lacks, one-byte text in a multi-size
+//! bitmap font, a font the set lacks or one of another glyph size, it draws
+//! whatever its flash holds there; the simulator draws solid blocks, as
+//! erased flash would. Two-byte characters of text displays draw as
+//! outlined boxes. Gray texts draw with the set's gray fonts, their glyphs'
+//! coverage mixing the text colour into the page; one whose font is not a
+//! gray font of the set draws its box solid. That, and controls the
+//! simulator does not run, are reported once, when their page is shown.
 //!
 //! The simulator does no I/O and keeps no clock: whoever runs it feeds it
 //! the host's bytes, touches and time, and takes the bytes, events and

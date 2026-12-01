@@ -87,10 +87,13 @@ A panel has four kinds of font, in two families. A control names a font by
 its file number, and how the panel reads that file depends on the control
 and on the kind of font it finds there. All of this was worked out on a
 panel whose kernel reports DGUS 112 and OS 16; another kernel may differ.
+DWIN's tools make both multi-size kinds as "font 0" (`Font0_16.exe`,
+`DW_0Font.exe`), the file panels read by default, but only the bitmap one
+has to be there.
 
-| | Gray font 0 | Gray font | Bitmap font 0 | Bitmap font |
+| | Multi-size gray font | Gray font | Multi-size bitmap font | Bitmap font |
 |---|---|---|---|---|
-| In degus | `GrayFont0` | `GrayFont` | `BitmapFont0` | `BitmapFont` |
+| In degus | `MultiSizeGrayFont` | `GrayFont` | `MultiSizeBitmapFont` | `BitmapFont` |
 | File | `DGUS_2` version 2 | `DGUS_2` version 1 | no header | no header |
 | Pixels | 16 levels | 16 levels (256 draw nothing) | 1 bit | 1 bit |
 | Characters | printable ASCII | ASCII, GB2312, GBK, Shift JIS or Unicode | codes 0 to 127 | from code 0, in any encoding |
@@ -103,7 +106,7 @@ panel whose kernel reports DGUS 112 and OS 16; another kernel may differ.
 What each control reads from each kind, numbers being data variables and
 data inputs:
 
-| Control | Gray font 0 | Gray font | Bitmap font 0 | Bitmap font |
+| Control | Multi-size gray font | Gray font | Multi-size bitmap font | Bitmap font |
 |---|---|---|---|---|
 | Numbers: `font`, `font_size` *s* | size *s* | garbage | width *s* | glyphs of *s* × 2*s* |
 | Text, one byte | through `ascii_font`, size `font_height` / 2 | garbage or nothing | garbled | through `font`, glyphs of `font_width` × `font_height` |
@@ -112,24 +115,26 @@ data inputs:
 | Text, Unicode: `font` | garbage | garbage | garbage | glyphs of `font_width` × `font_height`, by UTF-16 unit |
 | DGUSII text: `font`, `scale` | nothing | its size × `scale` / 16 | nothing | nothing |
 
-- Text draws its ASCII from a gray font 0 only when its `ascii_font` is
-  one, at half its font height. Otherwise one-byte text reads `font` as
-  glyphs of one size, and two-byte text (GB2312, GBK, BIG5, Shift JIS)
-  reads file 0 as a bitmap font 0, whatever its `ascii_font` names and
-  whatever file 0 holds. `ascii_font` is 0 by default, so with a gray font
-  0 at file 0, text draws its ASCII from it whatever its `font`.
-- Sizes of a gray font 0 can share glyphs: the file holds them once. The
-  gray font 0 panels come with names every size from 4 to 255 so, in 17
-  blocks of glyphs; degus reads it and writes it back byte for byte.
-  `GrayFont0::fill_sizes` does the same with the sizes a font has, at no
-  cost in flash: a size drawn with another's glyphs lands a little off,
-  but no size draws garbage.
-- A size a gray font 0 lacks draws garbage, and so does a bitmap font read
-  at another size than its own. `DwinSet::check` reports both.
+- Text draws its ASCII from a multi-size gray font only when its
+  `ascii_font` is one, at half its font height. Otherwise one-byte text
+  reads `font` as glyphs of one size, and two-byte text (GB2312, GBK,
+  BIG5, Shift JIS) reads file 0 as a multi-size bitmap font, whatever its
+  `ascii_font` names and whatever file 0 holds. `ascii_font` is 0 by
+  default, so with a multi-size gray font at file 0, text draws its ASCII
+  from it whatever its `font`.
+- Sizes of a multi-size gray font can share glyphs: the file holds them
+  once. The one panels come with at file 0 names every size from 4 to 255
+  so, in 17 blocks of glyphs; degus reads it and writes it back byte for
+  byte. `MultiSizeGrayFont::fill_sizes` does the same with the sizes a
+  font has, at no cost in flash: a size drawn with another's glyphs lands
+  a little off, but no size draws garbage.
+- A size a multi-size gray font lacks draws garbage, and so does a bitmap
+  font read at another size than its own. `DwinSet::check` reports both.
 - A code a gray font has no entry for draws nothing and takes no room. A
-  gray font 0's space takes a whole cell whatever its entry says. In DGUSII
-  text, a line feed moves down a line in the same column and a carriage
-  return back to the start of the line, if the font has entries for them.
+  multi-size gray font's space takes a whole cell whatever its entry says.
+  In DGUSII text, a line feed moves down a line in the same column and a
+  carriage return back to the start of the line, if the font has entries
+  for them.
 - Panels ignore a gray font's CRC, length and glyph count, and draw
   nothing with a gray font whose glyph alignment byte is 2 (right).
 
@@ -137,25 +142,25 @@ What they take in flash, a file number being 256 KB:
 
 | Kind | Bytes | For example |
 |---|---|---|
-| Gray font 0, as degus draws it | 2,048, then 1,280 + 94 × *s*² for each size *s* | size 16: 25 KB; size 32: 95 KB; size 64: 377 KB; sizes 16, 24, 32 and 48: 389 KB, 2 file numbers; every size from 4 to 64: 8.1 MB, 33 file numbers |
+| Multi-size gray font, as degus draws it | 2,048, then 1,280 + 94 × *s*² for each size *s* | size 16: 25 KB; size 32: 95 KB; size 64: 377 KB; sizes 16, 24, 32 and 48: 389 KB, 2 file numbers; every size from 4 to 64: 8.1 MB, 33 file numbers |
 | Gray font, Unicode | 320 KB of index, then ⌈*W*/2⌉ × *H* for each glyph at 16 levels | 100 characters at 24 × 24: 348 KB; the 7,445 characters of GB2312 at 24 × 24: 2.4 MB |
-| Bitmap font 0 | 3,082,752, always: 2.9 MB, file numbers 0 to 11 | width 16 takes 8 KB of it; width 32, 32 KB; width 64, 128 KB |
+| Multi-size bitmap font | 3,082,752, always: 2.9 MB, file numbers 0 to 11 | width 16 takes 8 KB of it; width 32, 32 KB; width 64, 128 KB |
 | Bitmap font | *H* × ⌈*W*/8⌉ for each code | ASCII at 16 × 32: 8 KB; at 16 × 16, GB2312: 276 KB; GBK: 748 KB; Unicode: 2.0 MB |
 
-A glyph at 16 levels takes four times the bytes of a 1-bit one, but a gray
-font 0 holds only the sizes a set uses: numbers in four sizes take 389 KB,
-where bitmap font 0 always takes 2.9 MB.
+A glyph at 16 levels takes four times the bytes of a 1-bit one, but a
+multi-size gray font holds only the sizes a set uses: numbers in four
+sizes take 389 KB, where a multi-size bitmap font always takes 2.9 MB.
 
 | Kind | Good | Bad |
 |---|---|---|
-| Gray font 0 | Smooth edges, in the controls most sets use: data variables, data inputs and text. Holds only the sizes a set uses. Works at any file number, so a set can have several, such as a bold one for headings. In cells of *s* × 2*s*, as degus draws them, aligned numbers and text land exactly. | ASCII only. Every size is drawn on its own, and a size it lacks draws garbage, unless it shares another size's glyphs and lands a little off. Panels draw it at 16 levels: an 8-bit one comes out broken. `Font0_16.exe` makes cells wider than *s*, which push right-aligned numbers left and make centred text drift. |
+| Multi-size gray font | Smooth edges, in the controls most sets use: data variables, data inputs and text. Holds only the sizes a set uses. Works at any file number, so a set can have several, such as a bold one for headings. In cells of *s* × 2*s*, as degus draws them, aligned numbers and text land exactly. | ASCII only. Every size is drawn on its own, and a size it lacks draws garbage, unless it shares another size's glyphs and lands a little off. Panels draw it at 16 levels: an 8-bit one comes out broken. `Font0_16.exe` makes cells wider than *s*, which push right-aligned numbers left and make centred text drift. |
 | Gray font | Smooth edges, and any character of the Basic Multilingual Plane: CJK, symbols, accents. Laid out by the glyphs' own widths, so alignment is always exact. `scale` draws it larger or smaller. | Only DGUSII text reads it, which needs kernel V45 or later, and only 4-bit, aligned left. A two-byte or Unicode index takes 320 KB before the first glyph. |
-| Bitmap font 0 | Every width from 4 to 64 in one file, in the fewest bytes a glyph. | Jagged. Always 2.9 MB, at file 0 only, and stops at width 64. One-byte text reads it garbled. degus doesn't draw it. |
+| Multi-size bitmap font | Every width from 4 to 64 in one file, in the fewest bytes a glyph. | Jagged. Always 2.9 MB, at file 0 only, and stops at width 64. One-byte text reads it garbled. degus doesn't draw it. |
 | Bitmap font | GB2312, GBK and Unicode text without DGUSII text. | Jagged. One size a file: a control that asks for another size reads garbage. Never the ASCII of two-byte text. degus doesn't draw it. |
 
-For a new set: a gray font 0 in the sizes the pages read, at file 0 so
-controls find it by default, for numbers and ASCII text; gray fonts and
-DGUSII text for anything past ASCII. Bitmap fonts have no part left in a
+For a new set: a multi-size gray font in the sizes the pages read, at
+file 0 so controls find it by default, for numbers and ASCII text; gray
+fonts and DGUSII text for anything past ASCII. Bitmap fonts have no part left in a
 new set; degus keeps them to read sets made with DWIN's tools.
 
 ## Simulating the display
@@ -165,12 +170,12 @@ new set; degus keeps them to read sets made with DWIN's tools.
 touches and time, and gives back the display's answers and uploads, the
 sounds it plays and the screen it draws, so tests can press buttons and
 check VPs and pixels. It draws icons from the set's ICLs, and characters
-from the set's fonts as a panel reads them: a gray font 0 by size, a
-bitmap font 0 by width, anything else as glyphs of the control's size,
-laid out in the font's cells as a panel lays them out. Where a panel would
-draw garbage, such as a size a gray font 0 lacks, text in a bitmap font 0
-or a font of another glyph size, it draws solid blocks, as erased flash
-would. DGUSII text draws with the set's gray fonts, their coverage mixing
+from the set's fonts as a panel reads them: a multi-size gray font by
+size, a multi-size bitmap font by width, anything else as glyphs of the
+control's size, laid out in the font's cells as a panel lays them out.
+Where a panel would draw garbage, such as a size a multi-size gray font
+lacks, text in a multi-size bitmap font or a font of another glyph size,
+it draws solid blocks, as erased flash would. DGUSII text draws with the set's gray fonts, their coverage mixing
 the text colour into the page.
 Where DWIN's guide leaves the display's behaviour open,
 `crates/sim/ASSUMPTIONS.md` lists what the simulator picks.
@@ -261,7 +266,7 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-wae` | WAE audio libraries. |
 | `degus-controls` | Touch (13) and display (14) control files. |
 | `degus-config` | `T5LCFG.CFG`. |
-| `degus-font` | Gray fonts and gray fonts 0, drawn, read and written; bitmap fonts, read and written. |
+| `degus-font` | Gray fonts and multi-size gray fonts, drawn, read and written; bitmap fonts, read and written. |
 | `degus-glyph` | Draws TrueType and OpenType glyphs for the gray fonts. |
 | `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
 | `degus-serde` | VP values, with serde. `no_std`. |

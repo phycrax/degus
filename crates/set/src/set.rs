@@ -4,18 +4,16 @@ use std::path::Path;
 
 use degus_config::Config;
 use degus_controls::Controls;
-use degus_font::{
-    BITMAP_FONT0_LEN, BitmapFont, BitmapFont0, GRAY_FONT0_VERSION, GRAY_MAGIC, GRAY_VERSION,
-    GrayFont, GrayFont0,
-};
+use degus_font::{BitmapFont, GrayFont, MultiSizeBitmapFont, MultiSizeGrayFont};
 use degus_icl::{Chip, Icl};
 use degus_wae::Wae;
 
 use crate::check::Diagnostic;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, bitmap_font0_name, font_name, font_size,
-    gray_font_name, gray_font0_name, has_font_ending, icl_name, number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, font_name, font_size, gray_font_name,
+    has_font_ending, icl_name, multi_size_bitmap_font_name, multi_size_gray_font_name, number,
+    wae_name,
 };
 
 /// The folder the display downloads from the root of its SD card.
@@ -79,8 +77,8 @@ impl Device {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Font {
     /// ASCII in sizes 4 to 255, for numbers and ASCII text. Written as
-    /// `<n>_gray0.bin`.
-    Gray0(GrayFont0),
+    /// `<n>_gray_sizes.bin`.
+    MultiSizeGray(MultiSizeGrayFont),
     /// One size, for gray texts. Written as `<n>_gray.bin`.
     Gray(GrayFont),
     /// Glyphs of one size, with no header. Written as `<n>_<W>x<H>.bin`,
@@ -89,17 +87,17 @@ pub enum Font {
     /// ASCII in widths 4 to 64, with no header, which panels read by width
     /// only at file 0. Written as `<n>_DWIN_ASC.HZK`, as DWIN's tools name
     /// it.
-    Bitmap0(BitmapFont0),
+    MultiSizeBitmap(MultiSizeBitmapFont),
 }
 
 impl Font {
     /// The name a set writes the font of file number `file` under.
     pub fn file_name(&self, file: u16) -> String {
         match self {
-            Font::Gray0(_) => gray_font0_name(file),
+            Font::MultiSizeGray(_) => multi_size_gray_font_name(file),
             Font::Gray(_) => gray_font_name(file),
             Font::Bitmap(font) => font_name(file, font.width(), font.height()),
-            Font::Bitmap0(_) => bitmap_font0_name(file),
+            Font::MultiSizeBitmap(_) => multi_size_bitmap_font_name(file),
         }
     }
 
@@ -111,17 +109,17 @@ impl Font {
             source,
         };
         Ok(match self {
-            Font::Gray0(font) => font.to_bytes(file).map_err(gray_error)?,
+            Font::MultiSizeGray(font) => font.to_bytes(file).map_err(gray_error)?,
             Font::Gray(font) => font.to_bytes(file).map_err(gray_error)?,
             Font::Bitmap(font) => font.to_bytes(),
-            Font::Bitmap0(font) => font.to_bytes(),
+            Font::MultiSizeBitmap(font) => font.to_bytes(),
         })
     }
 }
 
-impl From<GrayFont0> for Font {
-    fn from(font: GrayFont0) -> Self {
-        Font::Gray0(font)
+impl From<MultiSizeGrayFont> for Font {
+    fn from(font: MultiSizeGrayFont) -> Self {
+        Font::MultiSizeGray(font)
     }
 }
 
@@ -137,9 +135,9 @@ impl From<BitmapFont> for Font {
     }
 }
 
-impl From<BitmapFont0> for Font {
-    fn from(font: BitmapFont0) -> Self {
-        Font::Bitmap0(font)
+impl From<MultiSizeBitmapFont> for Font {
+    fn from(font: MultiSizeBitmapFont) -> Self {
+        Font::MultiSizeBitmap(font)
     }
 }
 
@@ -187,11 +185,11 @@ impl DwinSet {
         }
     }
 
-    /// The gray font 0 of file number `file`, when that is the set's font
-    /// there.
-    pub fn gray_font0(&self, file: u16) -> Option<&GrayFont0> {
+    /// The multi-size gray font of file number `file`, when that is the
+    /// set's font there.
+    pub fn multi_size_gray_font(&self, file: u16) -> Option<&MultiSizeGrayFont> {
         match self.fonts.get(&file) {
-            Some(Font::Gray0(font)) => Some(font),
+            Some(Font::MultiSizeGray(font)) => Some(font),
             _ => None,
         }
     }
@@ -214,10 +212,11 @@ impl DwinSet {
         }
     }
 
-    /// The bitmap font 0 at file 0, when that is the set's font there.
-    pub fn bitmap_font0(&self) -> Option<&BitmapFont0> {
+    /// The multi-size bitmap font at file 0, when that is the set's font
+    /// there.
+    pub fn multi_size_bitmap_font(&self) -> Option<&MultiSizeBitmapFont> {
         match self.fonts.get(&0) {
-            Some(Font::Bitmap0(font)) => Some(font),
+            Some(Font::MultiSizeBitmap(font)) => Some(font),
             _ => None,
         }
     }
@@ -254,12 +253,13 @@ impl DwinSet {
     ///   numbers, which are written back as `<n>.icl` and `<n>.wae`;
     /// - a numbered file with a font file's ending, `.bin`, `.hzk` or
     ///   `.dzk`, that starts as a gray font does, `DGUS_2`, is the font of
-    ///   its number, whatever the rest of its name: a gray font 0 with
-    ///   version 2, a gray font with version 1;
-    /// - otherwise, file 0 with a font file's ending is a bitmap font 0
-    ///   when it is [`BITMAP_FONT0_LEN`](degus_font::BITMAP_FONT0_LEN)
-    ///   bytes long. It has no header, so a file 0 of another length goes in
-    ///   [`DwinSet::files`], and [`DwinSet::check`] warns about it;
+    ///   its number, whatever the rest of its name: a multi-size gray font
+    ///   with version 2, a gray font with version 1;
+    /// - otherwise, file 0 with a font file's ending is a multi-size bitmap
+    ///   font when it is
+    ///   [`MultiSizeBitmapFont::LEN`](degus_font::MultiSizeBitmapFont::LEN)
+    ///   bytes long. It has no header, so a file 0 of another length goes
+    ///   in [`DwinSet::files`], and [`DwinSet::check`] warns about it;
     /// - a numbered file named `<n>_<W>x<H>` with a font file's ending is
     ///   the bitmap font of its number, with glyphs of W × H;
     /// - the other files go in [`DwinSet::files`].
@@ -423,14 +423,17 @@ fn read_font(role: Role, file: &File) -> Result<Option<Font>> {
         source,
     };
     Ok(match role {
-        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GRAY_FONT0_VERSION) => Some(
-            Font::Gray0(GrayFont0::from_bytes(&file.bytes).map_err(gray_error)?),
-        ),
-        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GRAY_VERSION) => Some(
+        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, MultiSizeGrayFont::VERSION) => {
+            Some(Font::MultiSizeGray(
+                MultiSizeGrayFont::from_bytes(&file.bytes).map_err(gray_error)?,
+            ))
+        }
+        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GrayFont::VERSION) => Some(
             Font::Gray(GrayFont::from_bytes(&file.bytes).map_err(gray_error)?),
         ),
-        Role::Font0 if file.bytes.len() == BITMAP_FONT0_LEN => Some(Font::Bitmap0(
-            BitmapFont0::from_bytes(&file.bytes).expect("a bitmap font 0's length reads"),
+        Role::Font0 if file.bytes.len() == MultiSizeBitmapFont::LEN => Some(Font::MultiSizeBitmap(
+            MultiSizeBitmapFont::from_bytes(&file.bytes)
+                .expect("a multi-size bitmap font's length reads"),
         )),
         Role::Font(_) => {
             let (width, height) = font_size(&file.name).expect("a font's name has its size");
@@ -452,7 +455,7 @@ fn read_font(role: Role, file: &File) -> Result<Option<Font>> {
 pub(crate) fn is_gray(file: &File, version: u8) -> bool {
     file.number().is_some()
         && has_font_ending(&file.name)
-        && file.bytes.starts_with(&GRAY_MAGIC)
+        && file.bytes.starts_with(&GrayFont::MAGIC)
         && file.bytes.get(12) == Some(&version)
 }
 

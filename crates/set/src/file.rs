@@ -12,8 +12,9 @@ pub const TOUCH_FILE: &str = "13TouchFile.bin";
 /// The display control file a set writes, named as DWIN's tools name
 /// it. The display reads file 14 ending in `.bin` as its display controls.
 pub const DISPLAY_FILE: &str = "14ShowFile.bin";
-/// The name a set writes a bitmap font 0 under, as DWIN's tools name it.
-/// The display stores file 0 at the start of its flash, where font 0 lives.
+/// The name a set writes a multi-size bitmap font under, as DWIN's tools
+/// name it. The display stores file 0 at the start of its flash, where
+/// font 0 lives.
 pub const FONT0_FILE: &str = "0_DWIN_ASC.HZK";
 
 /// The endings of font files, which the display takes for any font ID.
@@ -28,8 +29,8 @@ pub(crate) enum Role {
     Config,
     Touch,
     Display,
-    /// File 0 ending as a font file does. A bitmap font 0 has no header,
-    /// so whether it is one is up to its length.
+    /// File 0 ending as a font file does. A multi-size bitmap font has no
+    /// header, so whether it is one is up to its length.
     Font0,
     /// A bitmap font of this file number, named as a set writes one:
     /// `<n>_<W>x<H>` and a font file's ending. The file has no header, so
@@ -77,14 +78,15 @@ pub(crate) fn gray_font_name(file: u16) -> String {
     format!("{file}_gray.bin")
 }
 
-/// The name a set writes the gray font 0 of file number `file` under.
-pub(crate) fn gray_font0_name(file: u16) -> String {
-    format!("{file}_gray0.bin")
+/// The name a set writes the multi-size gray font of file number `file`
+/// under.
+pub(crate) fn multi_size_gray_font_name(file: u16) -> String {
+    format!("{file}_gray_sizes.bin")
 }
 
-/// The name a set writes a bitmap font 0 of file number `file` under:
-/// [`FONT0_FILE`] for file 0.
-pub(crate) fn bitmap_font0_name(file: u16) -> String {
+/// The name a set writes a multi-size bitmap font of file number `file`
+/// under: [`FONT0_FILE`] for file 0.
+pub(crate) fn multi_size_bitmap_font_name(file: u16) -> String {
     format!("{file}_DWIN_ASC.HZK")
 }
 
@@ -190,7 +192,7 @@ mod tests {
     #[test]
     fn font_names_give_the_glyph_size() {
         assert_eq!(font_name(15, 16, 32), "15_16x32.bin");
-        assert_eq!(bitmap_font0_name(0), FONT0_FILE);
+        assert_eq!(multi_size_bitmap_font_name(0), FONT0_FILE);
         assert_eq!(font_size("15_16x32.bin"), Some((16, 32)));
         assert_eq!(font_size("9_8X16.HZK"), Some((8, 16)));
         assert_eq!(Role::of("15_16x32.bin"), Role::Font(15));

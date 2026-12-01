@@ -4,44 +4,50 @@
 //!
 //! | | One size | Many sizes, read by size |
 //! |---|---|---|
-//! | Gray: `DGUS_2` header and index, 16 levels | [`GrayFont`] | [`GrayFont0`] |
-//! | Bitmap: 1 bit per pixel, no header | [`BitmapFont`] | [`BitmapFont0`] |
+//! | Gray: `DGUS_2` header and index, 16 levels | [`GrayFont`] | [`MultiSizeGrayFont`] |
+//! | Bitmap: 1 bit per pixel, no header | [`BitmapFont`] | [`MultiSizeBitmapFont`] |
+//!
+//! DWIN's tools make the multi-size kinds as "font 0", the file panels read
+//! by default, but only the bitmap one has to be there.
 //!
 //! A control names a file number; how a panel reads that file depends on
-//! the control and on whether the file is a gray font 0:
+//! the control and on whether the file is a multi-size gray font:
 //!
-//! - [`GrayFont0`]: ASCII in sizes 4 to 255, at any file number. Data
-//!   variables, data inputs, one-byte text (through its ASCII font) and the
-//!   ASCII of two-byte text read it by size. This is the font for numbers
-//!   and ASCII text, and [`GrayFont0::render`] draws one that panels lay out
-//!   exactly. Panels come with one at file 0, whose sizes share 17 blocks of
-//!   glyphs, which [`GrayFont0::fill_sizes`] does for any gray font 0.
+//! - [`MultiSizeGrayFont`]: ASCII in sizes 4 to 255, at any file number.
+//!   Data variables, data inputs, one-byte text (through its ASCII font)
+//!   and the ASCII of two-byte text read it by size. This is the font for
+//!   numbers and ASCII text, and [`MultiSizeGrayFont::render`] draws one
+//!   that panels lay out exactly. Panels come with one at file 0, whose
+//!   sizes share 17 blocks of glyphs, which
+//!   [`MultiSizeGrayFont::fill_sizes`] does for any multi-size gray font.
 //! - [`GrayFont`]: one size, in ASCII, GB2312, GBK, SJIS or Unicode. Only
 //!   gray texts (display control 0x16, "DGUSII Text") read it, and scale
 //!   it, and only 4-bit with its glyphs aligned left. This is the font for
 //!   everything past ASCII.
-//! - [`BitmapFont0`] and [`BitmapFont`]: what DWIN's older tools write.
-//!   Panels read them where they read the gray ones, in jagged 1-bit pixels,
-//!   and read them garbled wherever a control asks for another glyph size
-//!   than the file has. They are here to read and write sets made with
+//! - [`MultiSizeBitmapFont`] and [`BitmapFont`]: what DWIN's older tools
+//!   write. Panels read them where they read the gray ones, in jagged 1-bit
+//!   pixels, and read them garbled wherever a control asks for another
+//!   glyph size than the file has. A multi-size bitmap font is read by
+//!   width only at file 0. They are here to read and write sets made with
 //!   DWIN's tools; degus doesn't draw them.
 //!
 //! Every font has `to_bytes` to write its file and `from_bytes` to read one.
 //!
-//! With the `render` feature, on by default, [`GrayFont0::render`] and
-//! [`GrayFont::render`] draw the gray fonts from a TrueType or OpenType font
-//! through [`glyph`], the `degus-glyph` crate.
+//! With the `render` feature, on by default, [`MultiSizeGrayFont::render`]
+//! and [`GrayFont::render`] draw the gray fonts from a TrueType or OpenType
+//! font through [`glyph`], the `degus-glyph` crate.
 //!
 //! ```no_run
 //! # #[cfg(feature = "render")] {
 //! use degus_font::glyph::Face;
-//! use degus_font::{GrayFont, GrayFont0, GrayFont0Options, GrayOptions};
+//! use degus_font::{GrayFont, GrayOptions, MultiSizeGrayFont, MultiSizeGrayOptions};
 //!
 //! let face = Face::new(std::fs::read("fonts/mono.ttf")?)?;
 //!
 //! // Numbers and ASCII text in sizes 16, 24 and 32, for file 0.
-//! let font0 = GrayFont0::render(&face, [16, 24, 32], &GrayFont0Options::default())?;
-//! std::fs::write("0_gray.bin", font0.to_bytes(0)?)?;
+//! let options = MultiSizeGrayOptions::default();
+//! let font0 = MultiSizeGrayFont::render(&face, [16, 24, 32], &options)?;
+//! std::fs::write("0_gray_sizes.bin", font0.to_bytes(0)?)?;
 //!
 //! // The characters a gray text shows, at 20 px per em.
 //! let gray = GrayFont::render(&face, "Temperature 0123456789°C".chars(), &GrayOptions::new(20.0))?;

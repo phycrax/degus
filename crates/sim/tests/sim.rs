@@ -12,8 +12,8 @@ use degus_set::controls::{
     Point, ProgressBar, Spacing, TextAlign, TextVar, Touch, TouchAction, rgb565,
 };
 use degus_set::font::{
-    Bitmap, BitmapFont, BitmapFont0, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont,
-    GrayFont0, GrayGlyph,
+    BitmapFont, BitmapGlyph, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
+    MultiSizeBitmapFont, MultiSizeGrayFont,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
@@ -29,13 +29,14 @@ const GRAY: Rgb<u8> = Rgb([128, 128, 128]);
 const WHITE: Rgb<u8> = Rgb([255, 255, 255]);
 const YELLOW: Rgb<u8> = Rgb([255, 255, 0]);
 
-/// Font 0 at widths 4 and 8: every printable character is a line down its
-/// first column, so each character drawn shows where its cell starts.
-fn font0() -> BitmapFont0 {
-    let mut font = BitmapFont0::new();
+/// A multi-size bitmap font, for file 0, at widths 4 and 8: every printable
+/// character is a line down its first column, so each character drawn shows
+/// where its cell starts.
+fn multi_size_bitmap_font() -> MultiSizeBitmapFont {
+    let mut font = MultiSizeBitmapFont::new();
     for width in [4u8, 8] {
         for code in b'!'..=b'~' {
-            let glyph = Bitmap::from_fn(width.into(), 2 * u16::from(width), |x, _| x == 0);
+            let glyph = BitmapGlyph::from_fn(width.into(), 2 * u16::from(width), |x, _| x == 0);
             font.set(width, code, glyph).unwrap();
         }
     }
@@ -43,11 +44,12 @@ fn font0() -> BitmapFont0 {
 }
 
 /// The text box's font, file 5: one-byte, 8 × 16 cells, and like
-/// [`font0`] every printable character a line down its first column.
+/// [`multi_size_bitmap_font`] every printable character a line down its
+/// first column.
 fn text_font() -> BitmapFont {
     let mut font = BitmapFont::new(8, 16, 128);
     for code in b'!'..=b'~' {
-        font.set(code.into(), Bitmap::from_fn(8, 16, |x, _| x == 0))
+        font.set(code.into(), BitmapGlyph::from_fn(8, 16, |x, _| x == 0))
             .unwrap();
     }
     font
@@ -111,7 +113,7 @@ fn panel() -> DwinSet {
             (2, cut_out),
         ]),
     );
-    set.fonts.insert(0, font0().into());
+    set.fonts.insert(0, multi_size_bitmap_font().into());
     set.fonts.insert(5, text_font().into());
 
     let home = set.controls.page_mut(0);
@@ -558,9 +560,10 @@ fn draws_solid_blocks_for_fonts_it_does_not_have() {
     );
 }
 
-/// A gray font 0 of size 8 in cells `w` × 16: like [`font0`]'s, every
-/// printable character a line down its first column.
-fn gray_font0(w: u8) -> GrayFont0 {
+/// A multi-size gray font of size 8 in cells `w` × 16: like
+/// [`multi_size_bitmap_font`]'s, every printable character a line down its
+/// first column.
+fn multi_size_gray_font(w: u8) -> MultiSizeGrayFont {
     let mut sized = GrayFont::new(w, 16, GrayEncoding::Ascii, Depth::Four);
     for code in b'!'..=b'~' {
         let glyph = GrayGlyph::from_fn(w, w, 16, |x, _| if x == 0 { 255 } else { 0 });
@@ -568,17 +571,17 @@ fn gray_font0(w: u8) -> GrayFont0 {
     }
     let space = GrayChar::Space { width: w };
     sized.insert(u16::from(b' '), space).unwrap();
-    let mut font = GrayFont0::new();
+    let mut font = MultiSizeGrayFont::new();
     font.insert(8, sized).unwrap();
     font
 }
 
 #[test]
 fn draws_gray_fonts_0_by_size_in_their_cells() {
-    // Numbers read the gray font 0 at file 0 by size, and so does one-byte
-    // text, through its ascii_font, whatever its font.
+    // Numbers read the multi-size gray font at file 0 by size, and so does
+    // one-byte text, through its ascii_font, whatever its font.
     let mut set = panel();
-    set.fonts.insert(0, gray_font0(8).into());
+    set.fonts.insert(0, multi_size_gray_font(8).into());
     let mut sim = Sim::new(set.clone());
     assert_eq!(notes(&mut sim), Vec::<String>::new());
     sim.write_vp(0x1001, &[235]).unwrap(); // 23.5
@@ -590,7 +593,7 @@ fn draws_gray_fonts_0_by_size_in_their_cells() {
     // Cells wider than the size: panels still lay the number out by its
     // size, in a field of 5 characters, 40 px. Right-aligned, it ends where
     // the field does; centred, it starts by its 4 characters.
-    set.fonts.insert(0, gray_font0(12).into());
+    set.fonts.insert(0, multi_size_gray_font(12).into());
     for (align, columns) in [
         (Align::Right, [2, 14, 26, 38]),
         (Align::Center, [14, 26, 38, 50]),
@@ -619,8 +622,8 @@ fn draws_gray_fonts_0_by_size_in_their_cells() {
 
 #[test]
 fn text_in_font_0_draws_solid_blocks() {
-    // One-byte text whose ascii_font is no gray font 0 reads its font as
-    // glyphs of one size, which a panel draws garbled from font 0.
+    // One-byte text whose ascii_font is no multi-size gray font reads its
+    // font as glyphs of one size, which a panel draws garbled from font 0.
     let mut set = panel();
     if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
         text.font = 0;
@@ -681,7 +684,8 @@ fn numbers_read_other_fonts_at_their_size() {
 #[test]
 fn two_byte_text_reads_ascii_from_font_0_by_half_its_height() {
     // ASCII at half the height, 8, from font 0's 8 × 16 glyphs, each in its
-    // cell, whatever its ascii_font names when that is no gray font 0.
+    // cell, whatever its ascii_font names when that is no multi-size gray
+    // font.
     for ascii_font in [0, 5] {
         let mut set = panel();
         if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
@@ -703,7 +707,7 @@ fn gray_fonts_0_skip_the_codes_they_lack() {
     // Without 'B' and '3', text and numbers close up: a code without an
     // entry draws nothing and takes no room.
     let mut set = panel();
-    let mut font0 = gray_font0(8);
+    let mut font0 = multi_size_gray_font(8);
     let mut sized = font0.remove(8).unwrap();
     sized.remove(u16::from(b'B'));
     sized.remove(u16::from(b'3'));
