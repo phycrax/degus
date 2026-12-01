@@ -202,6 +202,14 @@ fn rejects_damaged_files() {
 }
 
 #[test]
+fn reads_files_padded_past_their_length() {
+    let font = small();
+    let mut bytes = font.to_bytes(0).unwrap();
+    bytes.resize(bytes.len().next_multiple_of(256 * 1024), 0xFF);
+    assert_eq!(MultiSizeGrayFont::from_bytes(&bytes).unwrap(), font);
+}
+
+#[test]
 fn sizes_share_blocks() {
     // Sizes 9 to 12 draw size 8's glyphs, as the one panels come with at
     // file 0 has its sizes 17 to 19 draw size 16's.

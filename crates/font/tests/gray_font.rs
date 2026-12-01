@@ -153,6 +153,10 @@ fn entries_at_the_end_of_the_file_have_no_glyph() {
     let crc = modbus(&bytes[8..]).to_le_bytes();
     bytes[6..8].copy_from_slice(&crc);
     assert_eq!(GrayFont::from_bytes(&bytes).unwrap(), font);
+
+    // Padded, the file ends where its length field says.
+    bytes.resize(bytes.len().next_multiple_of(256 * 1024), 0xFF);
+    assert_eq!(GrayFont::from_bytes(&bytes).unwrap(), font);
 }
 
 #[test]

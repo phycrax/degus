@@ -185,6 +185,10 @@ impl MultiSizeGrayFont {
     /// Reads a 4-bit multi-size gray font, as `Font0_16.exe` writes it:
     /// with its CRC, and its length less 8. Sizes whose entries point at
     /// the same block share it.
+    ///
+    /// The file ends where its length field says. Bytes past that are
+    /// padding, such as the `0xFF` that fills a file's flash for the
+    /// display's download check.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() <= 12 || bytes[..6] != GrayFont::MAGIC {
             return Err(Error::NotGray);
@@ -195,13 +199,18 @@ impl MultiSizeGrayFont {
         if bytes.len() < HEADER_LEN {
             return Err(Error::GrayDamaged("it is shorter than its header"));
         }
+        let end = (be32(bytes, 8) as usize).saturating_add(CRC_START);
+        if end > bytes.len() {
+            return Err(Error::GrayDamaged("its length field runs past its end"));
+        }
+        if end < HEADER_LEN {
+            return Err(Error::GrayDamaged(
+                "its length field ends it inside its header",
+            ));
+        }
+        let bytes = &bytes[..end];
         if u16::from_le_bytes([bytes[6], bytes[7]]) != checksum(&bytes[CRC_START..]) {
             return Err(Error::GrayDamaged("its CRC does not match"));
-        }
-        if be32(bytes, 8) as usize != bytes.len() - CRC_START {
-            return Err(Error::GrayDamaged(
-                "its length field does not match its length",
-            ));
         }
         if bytes[14] != FOUR_BITS {
             return Err(Error::MultiSizeGrayDepth(bytes[14]));

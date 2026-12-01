@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::file::{
-    ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, entry, glyph_address, read_entry, seal,
+    CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, entry, glyph_address, read_entry,
+    seal,
 };
 use super::glyph::{Depth, GrayGlyph, read_glyph, write_glyph};
 use crate::error::{Error, Result};
@@ -223,6 +224,10 @@ impl GrayFont {
     /// the CRC, the length and the glyph count, and so does this. An entry
     /// whose glyph would start at the end of the file has no glyph, as
     /// fontbit4 writes the codes from FFF0 on.
+    ///
+    /// A file padded past its end, such as with the `0xFF` that fills a
+    /// file's flash for the display's download check, ends where its length
+    /// field says, less 8 as fontbit4 gives it.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < HEADER_LEN || bytes[..6] != Self::MAGIC {
             return Err(Error::NotGray);
@@ -250,6 +255,10 @@ impl GrayFont {
         let (width, height) = (bytes[20], bytes[21]);
         let mut font = GrayFont::new(width, height, encoding, depth);
         font.align = align;
+        // Either length is within the file unless it is padded.
+        let end = bytes
+            .len()
+            .min((be32(bytes, 8) as usize).saturating_add(CRC_START));
 
         let entries = encoding.entries();
         let index = bytes
@@ -265,7 +274,7 @@ impl GrayFont {
                     width: char_width,
                     address,
                 } => {
-                    if address == bytes.len() {
+                    if address == end {
                         continue;
                     }
                     let data = bytes
