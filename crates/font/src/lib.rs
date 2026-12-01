@@ -28,14 +28,16 @@
 //!   write. Panels read them where they read the gray ones, in jagged 1-bit
 //!   pixels, and read them garbled wherever a control asks for another
 //!   glyph size than the file has. A multi-size bitmap font is read by
-//!   width only at file 0. They are here to read and write sets made with
-//!   DWIN's tools; degus doesn't draw them.
+//!   width only at file 0. A bitmap font is for what no gray font serves:
+//!   Unicode text displays, or a panel too old for gray texts.
 //!
 //! Every font has `to_bytes` to write its file and `from_bytes` to read one.
 //!
-//! With the `render` feature, on by default, [`MultiSizeGrayFont::render`]
-//! and [`GrayFont::render`] draw the gray fonts from a TrueType or OpenType
-//! font through [`glyph`], the `degus-glyph` crate.
+//! With the `render` feature, on by default, each kind has a `render` that
+//! draws it from a TrueType or OpenType font through [`glyph`], the
+//! `degus-glyph` crate: [`MultiSizeGrayFont::render`],
+//! [`GrayFont::render`], [`MultiSizeBitmapFont::render`] and
+//! [`BitmapFont::render`].
 //!
 //! ```no_run
 //! # #[cfg(feature = "render")] {

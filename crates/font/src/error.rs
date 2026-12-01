@@ -83,4 +83,12 @@ pub enum Error {
     #[cfg(feature = "render")]
     #[error("a gray font's glyphs are at most 255x255 and not empty, not {width}x{height}")]
     GrayCell { width: u32, height: u32 },
+    #[cfg(feature = "render")]
+    #[error("{width}x{height} bitmap glyphs: {source}")]
+    BitmapRender {
+        width: u16,
+        height: u16,
+        #[source]
+        source: degus_glyph::Error,
+    },
 }

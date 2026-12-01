@@ -4,7 +4,11 @@
 mod font;
 mod glyph;
 mod multi_size;
+#[cfg(feature = "render")]
+mod render;
 
 pub use font::BitmapFont;
 pub use glyph::BitmapGlyph;
 pub use multi_size::MultiSizeBitmapFont;
+#[cfg(feature = "render")]
+pub use render::{BitmapOptions, MultiSizeBitmapOptions};

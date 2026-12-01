@@ -100,7 +100,7 @@ has to be there.
 | Sizes | any of 4 to 255, sharing glyphs or not | one, which DGUSII text scales | every width from 4 to 64 | one |
 | File number | any | any | 0 only | any |
 | Read by | numbers and ASCII text | DGUSII text only | numbers, and the ASCII of two-byte text | numbers and text, at one size; never as an ASCII font |
-| degus | draws, reads and writes | draws Unicode fonts, reads and writes | reads and writes | reads and writes |
+| degus | draws, reads and writes | draws Unicode fonts, reads and writes | draws, reads and writes | draws them by Unicode code, reads and writes |
 | DWIN's tool | `Font0_16.exe` | `fontbit4.exe`, UnicodeGrayFont | `DW_0Font.exe`, `fontLibrary.exe` | `fontLibrary.exe` |
 
 What each control reads from each kind, numbers being data variables and
@@ -155,13 +155,14 @@ sizes take 389 KB, where a multi-size bitmap font always takes 2.9 MB.
 |---|---|---|
 | Multi-size gray font | Smooth edges, in the controls most sets use: data variables, data inputs and text. Holds only the sizes a set uses. Works at any file number, so a set can have several, such as a bold one for headings. In cells of *s* × 2*s*, as degus draws them, aligned numbers and text land exactly. | ASCII only. Every size is drawn on its own, and a size it lacks draws garbage, unless it shares another size's glyphs and lands a little off. Panels draw it at 16 levels: an 8-bit one comes out broken. `Font0_16.exe` makes cells wider than *s*, which push right-aligned numbers left and make centred text drift. |
 | Gray font | Smooth edges, and any character of the Basic Multilingual Plane: CJK, symbols, accents. Laid out by the glyphs' own widths, so alignment is always exact. `scale` draws it larger or smaller. | Only DGUSII text reads it, which needs kernel V45 or later, and only 4-bit, aligned left. A two-byte or Unicode index takes 320 KB before the first glyph. |
-| Multi-size bitmap font | Every width from 4 to 64 in one file, in the fewest bytes a glyph. | Jagged. Always 2.9 MB, at file 0 only, and stops at width 64. One-byte text reads it garbled. degus doesn't draw it. |
-| Bitmap font | GB2312, GBK and Unicode text without DGUSII text. | Jagged. One size a file: a control that asks for another size reads garbage. Never the ASCII of two-byte text. degus doesn't draw it. |
+| Multi-size bitmap font | Every width from 4 to 64 in one file, in the fewest bytes a glyph. | Jagged. Always 2.9 MB, at file 0 only, and stops at width 64. One-byte text reads it garbled. |
+| Bitmap font | GB2312, GBK and Unicode text without DGUSII text. | Jagged. One size a file: a control that asks for another size reads garbage. Never the ASCII of two-byte text. degus draws them by Unicode code, for one-byte and Unicode text, not by the index two-byte text reads. |
 
 For a new set: a multi-size gray font in the sizes the pages read, at
 file 0 so controls find it by default, for numbers and ASCII text; gray
-fonts and DGUSII text for anything past ASCII. Bitmap fonts have no part left in a
-new set; degus keeps them to read sets made with DWIN's tools.
+fonts and DGUSII text for anything past ASCII. A bitmap font is only for
+what no gray font serves: Unicode text displays, or a panel too old for
+DGUSII text.
 
 ## Simulating the display
 
@@ -266,8 +267,8 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-wae` | WAE audio libraries. |
 | `degus-controls` | Touch (13) and display (14) control files. |
 | `degus-config` | `T5LCFG.CFG`. |
-| `degus-font` | Gray fonts and multi-size gray fonts, drawn, read and written; bitmap fonts, read and written. |
-| `degus-glyph` | Draws TrueType and OpenType glyphs for the gray fonts. |
+| `degus-font` | Gray and bitmap fonts, of one size and multi-size: drawn, read and written. |
+| `degus-glyph` | Draws TrueType and OpenType glyphs for the fonts. |
 | `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
 | `degus-serde` | VP values, with serde. `no_std`. |
 | `degus-codec` | UART frames, for either end of the link. `no_std`. |

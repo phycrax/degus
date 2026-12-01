@@ -78,7 +78,7 @@ impl MultiSizeBitmapFont {
         self.sizes.get(usize::from(index))
     }
 
-    fn size_mut(&mut self, width: u8) -> Option<&mut BitmapFont> {
+    pub(super) fn size_mut(&mut self, width: u8) -> Option<&mut BitmapFont> {
         let index = width.checked_sub(*Self::WIDTHS.start())?;
         self.sizes.get_mut(usize::from(index))
     }
