@@ -168,12 +168,21 @@ impl GrayFont {
 pub struct MultiSizeGrayOptions {
     /// Hints the outlines lightly, for gray pixels.
     pub hinting: bool,
+    /// The characters whose widest advance the face is drawn to fit a cell
+    /// with. Every printable ASCII character by default, so that none
+    /// spills out of its cell. A proportional face fitted to its digits
+    /// draws numbers larger, and cuts its wider characters, such as `W` and
+    /// `m`, off at the cell's edges.
+    pub fit: Vec<char>,
 }
 
 impl Default for MultiSizeGrayOptions {
-    /// Hinted.
+    /// Hinted, fitted to every printable ASCII character.
     fn default() -> Self {
-        Self { hinting: true }
+        Self {
+            hinting: true,
+            fit: PRINTABLE.map(char::from).collect(),
+        }
     }
 }
 
@@ -188,15 +197,17 @@ impl MultiSizeGrayFont {
     /// - Every glyph is the whole cell wide, its ink centred by its advance:
     ///   panels draw each glyph at the left of its cell. Proportional
     ///   spacing then draws as cells do.
-    /// - The face is drawn as large as the widest advance of printable ASCII
-    ///   fits *s*, or its line the cell's height, whichever comes first, the
-    ///   line in the middle of the cell. Ink outside the cell is cut off.
+    /// - The face is drawn as large as the widest advance of the characters
+    ///   it is fitted with, [`MultiSizeGrayOptions::fit`], fits *s*, or its
+    ///   line the cell's height, whichever comes first, the line in the
+    ///   middle of the cell. Ink outside the cell is cut off.
     /// - The space, carriage return and line feed are a cell wide. Control
     ///   characters and the characters the face lacks are left out.
     ///
     /// Every character takes a whole cell, so a monospaced face suits it
     /// best: in a proportional one, narrow characters stand alone in wide
-    /// cells.
+    /// cells. Numbers suit a proportional face fitted to its digits, which
+    /// then take cells as tabular figures do.
     ///
     /// Fails on a size outside 4 to 255.
     pub fn render(
@@ -209,7 +220,6 @@ impl MultiSizeGrayFont {
         } else {
             Hinting::None
         };
-        let printable: Vec<char> = PRINTABLE.map(char::from).collect();
         let mut font = MultiSizeGrayFont::new();
         for size in sizes {
             if !Self::SIZES.contains(&size) {
@@ -217,7 +227,7 @@ impl MultiSizeGrayFont {
             }
             let w = size;
             let h = u8::try_from(2 * u16::from(size)).unwrap_or(u8::MAX);
-            let px = face.fit(&printable, w.into(), h.into());
+            let px = face.fit(&options.fit, w.into(), h.into());
             let scaler = face.scaler(px, hinting).map_err(Error::GrayRender)?;
             let baseline = face.metrics(px).baseline(h.into());
 

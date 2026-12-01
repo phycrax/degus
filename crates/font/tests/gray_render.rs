@@ -171,7 +171,10 @@ fn gray_fonts_leave_out_what_the_font_lacks_and_take_codes_to_u_ffff() {
 
 /// A multi-size gray font drawn unhinted from `face` in `sizes`.
 fn multi_size(face: &Face, sizes: &[u8]) -> MultiSizeGrayFont {
-    let options = MultiSizeGrayOptions { hinting: false };
+    let options = MultiSizeGrayOptions {
+        hinting: false,
+        ..MultiSizeGrayOptions::default()
+    };
     MultiSizeGrayFont::render(face, sizes.iter().copied(), &options).unwrap()
 }
 
@@ -247,6 +250,24 @@ fn multi_size_gray_glyphs_are_centred_in_their_cells() {
     assert_eq!(
         ten.glyph(u16::from(b'W')),
         Some(&gray_block(10, (10, 20), (0, 10), (6, 13)))
+    );
+
+    // Fitted to '0', the face is drawn at 20 px per em: '0' fills the cell
+    // by its advance and the line its height, the baseline under row 15.
+    // The 'W', 20 px wide by its advance, is cut off at both edges.
+    let options = MultiSizeGrayOptions {
+        hinting: false,
+        fit: vec!['0'],
+    };
+    let font = MultiSizeGrayFont::render(&face, [10], &options).unwrap();
+    let ten = font.size(10).unwrap();
+    assert_eq!(
+        ten.glyph(u16::from(b'0')),
+        Some(&gray_block(10, (10, 20), (2, 8), (2, 16)))
+    );
+    assert_eq!(
+        ten.glyph(u16::from(b'W')),
+        Some(&gray_block(10, (10, 20), (0, 10), (2, 16)))
     );
 }
 
