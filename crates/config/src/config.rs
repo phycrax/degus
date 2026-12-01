@@ -67,8 +67,11 @@ pub struct Config {
     pub nand_flash: Option<NandSize>,
     /// 0x06.5: format the SPI NAND flash each time the file is loaded.
     pub format_nand_flash: bool,
-    /// 0x06.3: erase the internal flash each time the file is loaded.
-    pub erase_internal_flash: bool,
+    /// 0x06.3: erase the flash each time the file is loaded: the flash
+    /// beside the chip that holds the fonts, ICLs and other numbered files,
+    /// font 0 included. DWIN's English guide calls it the internal flash,
+    /// its Chinese guide the off-chip flash.
+    pub erase_flash: bool,
     /// 0x06.2: AD readings are 16-bit instead of 12-bit.
     pub adc_16bit: bool,
     /// 0x06.1: the OS CPU's 8051 program is downloaded encrypted.
@@ -127,7 +130,7 @@ impl Default for Config {
             pwm_backlight: false,
             nand_flash: None,
             format_nand_flash: false,
-            erase_internal_flash: false,
+            erase_flash: false,
             adc_16bit: false,
             encrypt_8051: false,
             run_os_during_download: false,
@@ -295,7 +298,7 @@ impl Config {
             | bit(self.nand_flash.is_some(), 6)
             | bit(self.format_nand_flash, 5)
             | bit(self.nand_flash == Some(NandSize::Gbit4), 4)
-            | bit(self.erase_internal_flash, 3)
+            | bit(self.erase_flash, 3)
             | bit(self.adc_16bit, 2)
             | bit(self.encrypt_8051, 1)
             | bit(self.run_os_during_download, 0);
@@ -401,7 +404,7 @@ impl Config {
                 }
             }),
             format_nand_flash: bit(FLAGS2, 5),
-            erase_internal_flash: bit(FLAGS2, 3),
+            erase_flash: bit(FLAGS2, 3),
             adc_16bit: bit(FLAGS2, 2),
             encrypt_8051: bit(FLAGS2, 1),
             run_os_during_download: bit(FLAGS2, 0),

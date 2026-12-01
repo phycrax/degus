@@ -53,7 +53,7 @@ fn every_block() -> Config {
         pwm_backlight: true,
         nand_flash: Some(NandSize::Gbit4),
         format_nand_flash: true,
-        erase_internal_flash: true,
+        erase_flash: true,
         adc_16bit: true,
         encrypt_8051: true,
         run_os_during_download: true,
