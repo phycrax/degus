@@ -809,7 +809,12 @@ impl<'a> Checker<'a> {
         let encoding = encoding_name(text.encoding);
         let two_byte = !matches!(text.encoding, Encoding::Ascii | Encoding::Unicode);
         let font = u16::from(text.font);
-        if two_byte && let Some(gray @ (Font::Gray(_) | Font::Gray0(_))) = set.fonts.get(&font) {
+        // Font 0 has a warning of its own below: DWIN's editor gives text
+        // font 0, and its demo sets show ASCII through it.
+        if two_byte
+            && font != 0
+            && let Some(gray @ (Font::Gray(_) | Font::Gray0(_))) = set.fonts.get(&font)
+        {
             self.error(
                 at.clone(),
                 format!(
