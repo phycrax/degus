@@ -615,13 +615,26 @@ impl<'a> Checker<'a> {
             && width != u16::from(size)
             && data.align != Align::Left
         {
+            let cells = self.cells(file, size, &format!("{width} wide"));
             self.warning(
                 at.clone(),
                 format!(
-                    "font {file}'s size {size} cells are {width} wide, but panels align a \
-                     number by its font_size, {size} a character, so it lands off"
+                    "{cells}, but panels align a number by its font_size, {size} a character, \
+                     so it lands off"
                 ),
             );
+        }
+    }
+
+    /// The cells of size `size` of the gray font 0 at `file`, of `cell`,
+    /// for messages: `font 0's size 30 cells are 28 wide`, or `font 0's
+    /// size 30 draws size 28's glyphs, 28 wide` when it shares them.
+    fn cells(&self, file: u16, size: u8, cell: &str) -> String {
+        match self.set.gray_font0(file).and_then(|font| font.shares(size)) {
+            Some(shared) => {
+                format!("font {file}'s size {size} draws size {shared}'s glyphs, {cell}")
+            }
+            None => format!("font {file}'s size {size} cells are {cell}"),
         }
     }
 
@@ -895,11 +908,12 @@ impl<'a> Checker<'a> {
                 if let FontRead::GrayFont0 { file, size } = read
                     && off
                 {
+                    let cells = self.cells(file, size, &format!("{cell_w}x{cell_h}"));
                     self.warning(
                         at.clone(),
                         format!(
-                            "panels align it by its font size, {width}x{height}, but font \
-                             {file}'s size {size} cells are {cell_w}x{cell_h}, so it lands off"
+                            "panels align it by its font size, {width}x{height}, but {cells}, \
+                             so it lands off"
                         ),
                     );
                 }

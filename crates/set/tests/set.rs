@@ -1209,3 +1209,34 @@ fn gray_fonts_take_their_flash() {
         check(&at_zero)
     );
 }
+
+#[test]
+fn checks_sizes_that_share_glyphs() {
+    // A filled font 0 draws every size: size 12 draws size 8's glyphs, in
+    // cells 8 wide, so a right-aligned number lands off, but draws.
+    let mut set = panel();
+    let mut font0 = gray_font0();
+    font0.fill_sizes();
+    set.fonts.insert(0, font0.into());
+    let number = |align| DataVar {
+        position: Point::new(10, 10),
+        data_type: DataType::U16,
+        font_size: 12,
+        align,
+        ..DataVar::default()
+    };
+    let home = set.controls.page_mut(0);
+    home.display.push(number(Align::Left).into());
+    home.display.push(number(Align::Right).into());
+    assert_eq!(
+        check(&set),
+        [
+            "warning: page 0, display control 2: font 0's size 12 draws size 8's glyphs, 8 wide, \
+             but panels align a number by its font_size, 12 a character, so it lands off"
+        ]
+    );
+    // It writes no bigger than the sizes it holds.
+    let files = set.to_files().unwrap();
+    let font0 = files.iter().find(|f| f.name == "0_gray0.bin").unwrap();
+    assert_eq!(font0.bytes.len(), gray_font0().to_bytes(0).unwrap().len());
+}
