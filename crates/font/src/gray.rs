@@ -50,7 +50,8 @@ pub enum Depth {
     /// 16 levels, two pixels a byte: what DWIN's tools write by default.
     #[default]
     Four,
-    /// 256 levels, a byte a pixel.
+    /// 256 levels, a byte a pixel. Panels whose kernel reports DGUS 112
+    /// draw nothing with such a font.
     Eight,
 }
 
@@ -71,8 +72,8 @@ pub enum GrayEncoding {
 }
 
 /// How the display places a gray font's glyphs, from the font's header.
-/// DWIN's tools offer it as "alignment"; what the display does with it is
-/// not known yet.
+/// DWIN's tools offer it as "alignment". Panels whose kernel reports DGUS
+/// 112 draw nothing with a font aligned right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GlyphAlign {
     #[default]
@@ -317,6 +318,10 @@ impl GrayFont {
         self.height
     }
 
+    pub fn depth(&self) -> Depth {
+        self.depth
+    }
+
     pub fn encoding(&self) -> GrayEncoding {
         self.encoding
     }
@@ -377,7 +382,8 @@ impl GrayFont {
 
     /// Reads a gray font, as either of DWIN's tools writes it:
     /// UnicodeGrayFont leaves the CRC 0 and gives the whole file's length,
-    /// fontbit4 computes the CRC and gives the length less 8. An entry
+    /// fontbit4 computes the CRC and gives the length less 8. Panels ignore
+    /// the CRC, the length and the glyph count, and so does this. An entry
     /// whose glyph would start at the end of the file has no glyph, as
     /// fontbit4 writes the codes from FFF0 on.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
@@ -386,16 +392,6 @@ impl GrayFont {
         }
         if bytes[12] != GRAY_VERSION {
             return Err(Error::GrayVersion(bytes[12]));
-        }
-        let crc = u16::from_le_bytes([bytes[6], bytes[7]]);
-        if crc != 0 && crc != checksum(&bytes[CRC_START..]) {
-            return Err(Error::GrayDamaged("its CRC does not match"));
-        }
-        let length = be32(bytes, 8) as usize;
-        if length != bytes.len() && length != bytes.len() - CRC_START {
-            return Err(Error::GrayDamaged(
-                "its length field does not match its length",
-            ));
         }
         let encoding =
             GrayEncoding::from_number(bytes[16]).ok_or(Error::GrayEncoding(bytes[16]))?;

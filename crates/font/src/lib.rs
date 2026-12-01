@@ -17,7 +17,8 @@
 //!   exactly. Panels come with one at file 0.
 //! - [`GrayFont`]: one size, in ASCII, GB2312, GBK, SJIS or Unicode. Only
 //!   gray texts (display control 0x16, "DGUSII Text") read it, and scale
-//!   it. This is the font for everything past ASCII.
+//!   it, and only 4-bit with its glyphs aligned left. This is the font for
+//!   everything past ASCII.
 //! - [`BitmapFont0`] and [`BitmapFont`]: what DWIN's older tools write.
 //!   Panels read them where they read the gray ones, in jagged 1-bit pixels,
 //!   and read them garbled wherever a control asks for another glyph size

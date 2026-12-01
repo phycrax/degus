@@ -241,21 +241,22 @@ fn rejects_what_is_not_a_gray_font() {
         GrayFont::from_bytes(&with(0x100 + 5 * 0x41 + 4, 0x02)),
         Err(Error::GrayDamaged(reason)) if reason.contains("past its end")
     );
+}
 
-    let mut bad_crc = good.clone();
-    bad_crc[6] ^= 1;
-    assert_matches!(
-        GrayFont::from_bytes(&bad_crc),
-        Err(Error::GrayDamaged(reason)) if reason.contains("CRC")
-    );
-    let mut bad_length = good.clone();
-    bad_length[11] ^= 1;
-    let crc = modbus(&bad_length[8..]).to_le_bytes();
-    bad_length[6..8].copy_from_slice(&crc);
-    assert_matches!(
-        GrayFont::from_bytes(&bad_length),
-        Err(Error::GrayDamaged(reason)) if reason.contains("length")
-    );
+#[test]
+fn reads_fonts_whatever_their_crc_length_and_count() {
+    // Panels draw such fonts all the same.
+    let good = small().to_bytes(0).unwrap();
+    let read = |change: fn(&mut Vec<u8>)| {
+        let mut bytes = good.clone();
+        change(&mut bytes);
+        GrayFont::from_bytes(&bytes).unwrap()
+    };
+    let expected = GrayFont::from_bytes(&good).unwrap();
+    assert_eq!(read(|b| b[6] ^= 1), expected);
+    assert_eq!(read(|b| b[6..8].fill(0)), expected);
+    assert_eq!(read(|b| b[11] ^= 1), expected);
+    assert_eq!(read(|b| b[13..15].fill(0)), expected);
 }
 
 #[test]
