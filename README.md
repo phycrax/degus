@@ -64,6 +64,11 @@ writes to an SD card and download it to the display.
   from, which `DwinSet::number_font` and `DwinSet::text_font` also say.
 - `DwinSet::write` checks the set, refuses it on errors and writes the
   folder.
+- With `DwinSet::download_check` on, it also writes `T5L.crc`: the display
+  then checks its flash against a CRC32 after the SD download and shows
+  `OK` or `NG`, from kernel V4.1 on. The files it checks are padded with
+  `0xFF` to whole units of flash, as DWIN's tools pad them, so the result
+  doesn't depend on what the flash held before.
 - `DwinSet::read` reads a folder back, including one made by DWIN's tools.
 
 The formats it writes, and reads back:
