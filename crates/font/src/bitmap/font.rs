@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::bitmap::{Bitmap, row_len};
+use super::glyph::{Bitmap, row_len};
 use crate::error::{Error, Result};
 
 /// A bitmap font of one glyph size: glyphs of `width` × `height`, 1 bit
@@ -139,6 +139,6 @@ impl BitmapFont {
 }
 
 /// The bytes a glyph of `width` × `height` takes.
-pub(crate) fn glyph_len(width: u16, height: u16) -> usize {
+pub(super) fn glyph_len(width: u16, height: u16) -> usize {
     usize::from(height) * row_len(width)
 }

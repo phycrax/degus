@@ -1,4 +1,4 @@
-use crate::bitmap_font0::BITMAP_FONT0_LEN;
+use crate::bitmap::BITMAP_FONT0_LEN;
 use crate::gray::GrayEncoding;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

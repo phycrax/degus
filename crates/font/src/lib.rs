@@ -51,24 +51,12 @@
 //! ```
 
 mod bitmap;
-mod bitmap_font;
-mod bitmap_font0;
 mod error;
 mod gray;
-mod gray_font0;
-#[cfg(feature = "render")]
-mod render;
 
-pub use bitmap::Bitmap;
-pub use bitmap_font::BitmapFont;
-pub use bitmap_font0::{BITMAP_FONT0_CODES, BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS, BitmapFont0};
+pub use bitmap::*;
 pub use error::{Error, Result};
-pub use gray::{
-    Depth, GRAY_MAGIC, GRAY_VERSION, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
-};
-pub use gray_font0::{GRAY_FONT0_SIZES, GRAY_FONT0_VERSION, GrayFont0};
-#[cfg(feature = "render")]
-pub use render::{GrayFont0Options, GrayOptions};
+pub use gray::*;
 
 /// The `degus-glyph` crate, whose [`Face`](glyph::Face) the fonts are drawn
 /// from.

@@ -118,7 +118,7 @@ impl Bitmap {
 }
 
 /// Bytes in a row of a bitmap `width` pixels wide.
-pub(crate) fn row_len(width: u16) -> usize {
+pub(super) fn row_len(width: u16) -> usize {
     usize::from(width).div_ceil(8)
 }
 

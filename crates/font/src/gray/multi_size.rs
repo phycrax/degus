@@ -3,11 +3,13 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use crate::error::{Error, Result};
-use crate::gray::{
-    CRC_START, Depth, ENTRY_LEN, Entry, GRAY_MAGIC, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
-    SLOT_SIZE, bank_padding, be32, checksum, entry, glyph_address, read_entry, seal,
+use super::file::{
+    CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, checksum, entry, glyph_address,
+    read_entry, seal,
 };
+use super::font::{GRAY_MAGIC, GrayChar, GrayEncoding, GrayFont};
+use super::glyph::{Depth, GrayGlyph};
+use crate::error::{Error, Result};
 
 /// The sizes a gray font 0 can hold: the size a control reads it at.
 pub const GRAY_FONT0_SIZES: RangeInclusive<u8> = 4..=255;

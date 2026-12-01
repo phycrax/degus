@@ -1,8 +1,8 @@
 use std::fmt;
 use std::ops::RangeInclusive;
 
-use crate::bitmap::Bitmap;
-use crate::bitmap_font::{BitmapFont, glyph_len};
+use super::font::{BitmapFont, glyph_len};
+use super::glyph::Bitmap;
 use crate::error::{Error, Result};
 
 /// The glyph widths font 0 holds. Width *w* has glyphs of *w* × 2*w*.
@@ -77,7 +77,7 @@ impl BitmapFont0 {
         self.sizes.get(usize::from(index))
     }
 
-    pub(crate) fn size_mut(&mut self, width: u8) -> Option<&mut BitmapFont> {
+    fn size_mut(&mut self, width: u8) -> Option<&mut BitmapFont> {
         let index = width.checked_sub(*BITMAP_FONT0_WIDTHS.start())?;
         self.sizes.get_mut(usize::from(index))
     }

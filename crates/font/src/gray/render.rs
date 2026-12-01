@@ -2,9 +2,10 @@ use std::ops::RangeInclusive;
 
 use degus_glyph::{Face, Glyph, Hinting};
 
+use super::font::{GrayChar, GrayEncoding, GrayFont};
+use super::glyph::{Depth, GrayGlyph};
+use super::multi_size::{GRAY_FONT0_SIZES, GrayFont0};
 use crate::error::{Error, Result};
-use crate::gray::{Depth, GrayChar, GrayEncoding, GrayFont, GrayGlyph};
-use crate::gray_font0::{GRAY_FONT0_SIZES, GrayFont0};
 
 /// The last code a gray font holds: its codes are 16-bit.
 const LAST_CODE: u32 = 0xFFFF;
