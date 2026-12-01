@@ -8,8 +8,8 @@ use degus_set::controls::{
     Keyboard, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction, key,
 };
 use degus_set::font::{
-    BITMAP_FONT0_LEN, Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont,
-    GrayFont0, GrayGlyph,
+    BITMAP_FONT0_LEN, Bitmap, BitmapFont, BitmapFont0, Depth, GlyphAlign, GrayChar, GrayEncoding,
+    GrayFont, GrayFont0, GrayGlyph,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
@@ -606,7 +606,7 @@ fn checks_how_controls_read_font_0() {
     // One-byte and Unicode text read font 0 as glyphs of one size.
     home.display.push(text(Encoding::Ascii, 0, 0, 16).into());
     home.display.push(text(Encoding::Unicode, 0, 0, 16).into());
-    // GB2312 draws ASCII from font 0 by width, at half the width: 65 here,
+    // GB2312 draws ASCII from font 0 by width, at half the height: 65 here,
     // 12 next.
     home.display.push(text(Encoding::Gb2312, 0, 5, 130).into());
     home.display.push(text(Encoding::Gb2312, 0, 5, 24).into());
@@ -627,7 +627,7 @@ fn checks_how_controls_read_font_0() {
              but font 0 holds many sizes, so its characters would come out garbled: give it a \
              font of 16x16",
             "error: page 0, display control 4: the bitmap font 0 has widths 4 to 64, not half \
-             its font_width, 65",
+             its font_height, 65",
             "warning: page 0, display control 6: font is 0, but font 0 holds only ASCII: it \
              has no GBK characters",
             "error: page 1, touch control 0: the bitmap font 0 has widths 4 to 64, not \
@@ -671,8 +671,9 @@ fn checks_controls_against_their_bitmap_fonts() {
     home.display.push(number(2, 8).into());
     home.display.push(number(40, 8).into());
     home.display.push(number(48, 8).into());
-    // One-byte text reads it at font_width x font_height, two-byte text
-    // its ASCII at half the width.
+    // One-byte text reads it at font_width x font_height. Two-byte text
+    // reads its ASCII from the bitmap font 0 at file 0 instead, whatever
+    // its ascii_font.
     home.display
         .push(text(Encoding::Ascii, 0, 15, 16, 32).into());
     home.display
@@ -692,8 +693,6 @@ fn checks_controls_against_their_bitmap_fonts() {
             "error: page 0, display control 5: font 48 is the WAE 48.wae, not a font",
             "error: page 0, display control 7: font 16's glyphs are 8x16, but it is read as \
              16x32 glyphs here, so its characters would come out garbled",
-            "error: page 0, display control 9: font 15's glyphs are 16x32, but it is read as \
-             8x16 glyphs here, so its characters would come out garbled",
         ]
     );
 
@@ -1051,7 +1050,7 @@ fn checks_controls_against_gray_fonts_0() {
         .into(),
     );
     // 8-9: Unicode text reads its font as glyphs of one size; two-byte
-    // text its ASCII by half its font width.
+    // text its ASCII by half its font height.
     home.display
         .push(text(Encoding::Unicode, 0, 23, (16, 16), 40).into());
     home.display
@@ -1059,6 +1058,10 @@ fn checks_controls_against_gray_fonts_0() {
     // 10-11: cells wider than the size, and a gray text.
     home.display.push(number(23, 16, Align::Right).into());
     home.display.push(gray_text(0).into());
+    // 12: two-byte text whose ascii_font is no gray font 0 reads file 0 as
+    // a bitmap font 0, whatever file 0 holds.
+    home.display
+        .push(text(Encoding::Gbk, 5, 5, (24, 24), 40).into());
 
     assert_eq!(
         check(&set),
@@ -1076,11 +1079,14 @@ fn checks_controls_against_gray_fonts_0() {
              panels read by size only as the font of numbers or as a text's ascii_font, but it \
              is read as 16x16 glyphs here, so its characters would come out garbled",
             "error: page 0, display control 9: font 0 is a gray font 0 of sizes 8, 16, not half \
-             its font_width, 12, so a panel draws garbage",
+             its font_height, 12, so a panel draws garbage",
             "warning: page 0, display control 10: font 23's size 16 cells are 22 wide, but \
              panels align a number by its font_size, 16 a character, so it lands off",
             "error: page 0, display control 11: font 0 is 0_gray0.bin, not a gray font, so the \
              text draws nothing",
+            "error: page 0, display control 12: GBK text reads its ASCII from ascii_font 5 only \
+             when that is a gray font 0, and otherwise from file 0 as a bitmap font 0, but file 0 \
+             is 0_gray0.bin, so its ASCII comes out garbled: make ascii_font a gray font 0",
         ]
     );
 }
@@ -1091,6 +1097,15 @@ fn checks_the_fonts_of_gray_texts() {
     set.fonts.insert(24, gray_font().into());
     set.fonts.insert(30, BitmapFont::new(8, 16, 128).into());
     set.files.insert("26_dwin_gray.bin".into(), vec![0; 10]);
+    // Panels draw nothing with an 8-bit gray font, or one whose glyphs
+    // align right.
+    set.fonts.insert(
+        33,
+        GrayFont::new(8, 8, GrayEncoding::Unicode, Depth::Eight).into(),
+    );
+    let mut right = gray_font();
+    right.align = GlyphAlign::Right;
+    set.fonts.insert(34, right.into());
     let home = set.controls.page_mut(0);
     home.display.push(gray_text(0).into());
     home.display.push(gray_text(40).into());
@@ -1117,14 +1132,15 @@ fn checks_the_fonts_of_gray_texts() {
         TextVar {
             area: Area::sized(10, 300, 200, 40),
             encoding: Encoding::Gbk,
-            ascii_font: 24,
-            font: 5,
+            font: 24,
             font_width: 16,
             font_height: 16,
             ..TextVar::default()
         }
         .into(),
     );
+    home.display.push(gray_text(33).into());
+    home.display.push(gray_text(34).into());
 
     let diagnostics = check(&set);
     let expected = [
@@ -1141,8 +1157,13 @@ fn checks_the_fonts_of_gray_texts() {
          the smallest DWIN's guide gives",
         "error: page 0, display control 7: font 24 is the gray font 24_gray.bin, which only gray \
          texts read",
-        "error: page 0, display control 8: font 24 is the gray font 24_gray.bin, which only gray \
-         texts read",
+        "error: page 0, display control 8: font 24 is the gray font 24_gray.bin, but text \
+         displays read their GBK characters as bitmap glyphs, so they come out garbled or not \
+         at all",
+        "error: page 0, display control 9: font 33 is 8-bit, which panels draw nothing with: \
+         make it 4-bit",
+        "error: page 0, display control 10: font 34's glyph alignment is right, with which \
+         panels draw nothing",
     ];
     for line in expected {
         assert!(

@@ -6,7 +6,7 @@ use degus_controls::{
     InputDataType, Keyboard, MAX_DISPLAYS_PER_PAGE, MAX_PAGES, MAX_SCALE, Point, TextAlign,
     TextVar, Touch, TouchAction, VerticalAlign, key,
 };
-use degus_font::{BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS};
+use degus_font::{BITMAP_FONT0_LEN, BITMAP_FONT0_WIDTHS, Depth, GlyphAlign};
 use degus_icl::Icl;
 
 use crate::file::{
@@ -803,8 +803,41 @@ impl<'a> Checker<'a> {
     /// Checks the fonts of a text display. The text is only known at run
     /// time, so its characters are not checked.
     fn text_font(&mut self, at: &Location, text: &TextVar) {
-        let read = self.set.text_font(text);
+        let set = self.set;
+        let read = set.text_font(text);
         let (width, height) = (text.font_width, text.font_height);
+        let encoding = encoding_name(text.encoding);
+        let two_byte = !matches!(text.encoding, Encoding::Ascii | Encoding::Unicode);
+        let font = u16::from(text.font);
+        if two_byte && let Some(gray @ (Font::Gray(_) | Font::Gray0(_))) = set.fonts.get(&font) {
+            self.error(
+                at.clone(),
+                format!(
+                    "font {font} is the gray font {}, but text displays read their {encoding} \
+                     characters as bitmap glyphs, so they come out garbled or not at all",
+                    gray.file_name(font)
+                ),
+            );
+        }
+        // The ASCII of two-byte text whose ASCII font is no gray font 0.
+        if let FontRead::BitmapFont0 { .. } = read
+            && set.bitmap_font0().is_none()
+        {
+            let held = match set.fonts.get(&0) {
+                Some(font0) => font0.file_name(0),
+                None => "the display's own font 0, presumably a gray font 0".into(),
+            };
+            self.error(
+                at.clone(),
+                format!(
+                    "{encoding} text reads its ASCII from ascii_font {} only when that is a gray \
+                     font 0, and otherwise from file 0 as a bitmap font 0, but file 0 is {held}, \
+                     so its ASCII comes out garbled: make ascii_font a gray font 0",
+                    text.ascii_font
+                ),
+            );
+            return;
+        }
         if let FontRead::Bitmap { file: 0, .. } = read {
             let fix = match text.encoding {
                 Encoding::Ascii => ", or make its ascii_font a gray font 0",
@@ -821,13 +854,20 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let size_name = match (read, text.encoding) {
-            (_, Encoding::Ascii) => format!("half its font_height, {}", height / 2),
-            (_, _) => format!("half its font_width, {}", width / 2),
-        };
+        let size_name = format!("half its font_height, {}", height / 2);
         let cell = self.font_read(at, read, &size_name, &[]);
         match text.encoding {
-            Encoding::Ascii => {
+            Encoding::Unicode => {}
+            _ => {
+                if two_byte && text.font == 0 {
+                    self.warning(
+                        at.clone(),
+                        format!(
+                            "font is 0, but font 0 holds only ASCII: it has no {encoding} \
+                             characters"
+                        ),
+                    );
+                }
                 let Some((cell_w, cell_h)) = cell else {
                     return;
                 };
@@ -841,11 +881,12 @@ impl<'a> Checker<'a> {
                         ),
                     );
                 }
-                // Panels lay text out by `font_width` × `font_height`, and
-                // draw it with the font's cells.
-                let off = (cell_w != u16::from(width) && text.align != TextAlign::Left)
-                    || (cell_h != u16::from(height)
-                        && text.vertical_align == VerticalAlign::Center);
+                // Panels lay one-byte text out by `font_width` ×
+                // `font_height`, and draw it with the font's cells.
+                let off = !two_byte
+                    && ((cell_w != u16::from(width) && text.align != TextAlign::Left)
+                        || (cell_h != u16::from(height)
+                            && text.vertical_align == VerticalAlign::Center));
                 if let FontRead::GrayFont0 { file, size } = read
                     && off
                 {
@@ -854,18 +895,6 @@ impl<'a> Checker<'a> {
                         format!(
                             "panels align it by its font size, {width}x{height}, but font \
                              {file}'s size {size} cells are {cell_w}x{cell_h}, so it lands off"
-                        ),
-                    );
-                }
-            }
-            Encoding::Unicode => {}
-            _ => {
-                if text.font == 0 {
-                    self.warning(
-                        at.clone(),
-                        format!(
-                            "font is 0, but font 0 holds only ASCII: it has no {} characters",
-                            encoding_name(text.encoding)
                         ),
                     );
                 }
@@ -880,8 +909,21 @@ impl<'a> Checker<'a> {
         let set = self.set;
         let font = text.font;
         let byte = u8::try_from(font).ok();
-        if set.gray_font(font).is_some() {
-            // One of the set's gray fonts.
+        if let Some(gray) = set.gray_font(font) {
+            if gray.align == GlyphAlign::Right {
+                self.error(
+                    at.clone(),
+                    format!(
+                        "font {font}'s glyph alignment is right, with which panels draw nothing"
+                    ),
+                );
+            }
+            if gray.depth() == Depth::Eight {
+                self.error(
+                    at.clone(),
+                    format!("font {font} is 8-bit, which panels draw nothing with: make it 4-bit"),
+                );
+            }
         } else if let Some(other) = set.fonts.get(&font) {
             self.error(
                 at.clone(),

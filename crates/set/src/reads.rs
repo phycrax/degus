@@ -17,7 +17,7 @@ pub enum FontRead {
     /// Size `size` of the gray font 0 at `file`.
     GrayFont0 { file: u16, size: u8 },
     /// Width `width` of the bitmap font 0 at file 0: glyphs of `width` ×
-    /// 2 `width`.
+    /// 2 `width`, read so whatever file 0 holds.
     BitmapFont0 { width: u8 },
     /// Glyphs of `width` × `height` from code 0, from whatever `file`
     /// holds: the glyph of code *c* at *c* × the glyph's length.
@@ -51,35 +51,28 @@ impl DwinSet {
     /// of the UTF-16 units of Unicode text. The two-byte characters of
     /// the two-byte encodings are read from `font` by the encoding's index.
     ///
-    /// - One-byte text: from `ascii_font` by size when it is a gray font 0,
-    ///   at half the font height; otherwise from `font` as glyphs of
-    ///   `font_width` × `font_height`.
-    /// - The ASCII of two-byte text: from `ascii_font` as numbers read their
-    ///   font, at half the font width, but as glyphs of half the font width
-    ///   × `font_height` when it is neither font 0 nor a gray font 0.
+    /// Both kinds of text read their ASCII at half the font height:
+    ///
+    /// - One-byte text: from `ascii_font` by size when it is a gray font 0;
+    ///   otherwise from `font` as glyphs of `font_width` × `font_height`.
+    /// - The ASCII of two-byte text: from `ascii_font` by size when it is a
+    ///   gray font 0; otherwise from file 0 as a bitmap font 0, by width,
+    ///   whatever `ascii_font` names and whatever file 0 holds.
     /// - Unicode text: from `font` as glyphs of `font_width` ×
     ///   `font_height`, by UTF-16 unit.
-    // ASSUME: two-byte text reads a gray font 0 at half the font width. A
-    // panel drew it so with square fonts, where half the height is the
-    // same.
     pub fn text_font(&self, text: &TextVar) -> FontRead {
-        let (width, height) = (text.font_width, text.font_height);
         let ascii = u16::from(text.ascii_font);
-        let sized = |file: u8, width: u8| FontRead::Bitmap {
-            file: file.into(),
-            width: width.into(),
-            height: height.into(),
+        let size = text.font_height / 2;
+        let glyphs = FontRead::Bitmap {
+            file: text.font.into(),
+            width: text.font_width.into(),
+            height: text.font_height.into(),
         };
         match text.encoding {
-            Encoding::Ascii if self.reads_by_size(ascii) => FontRead::GrayFont0 {
-                file: ascii,
-                size: height / 2,
-            },
-            Encoding::Ascii | Encoding::Unicode => sized(text.font, width),
-            _ if self.reads_by_size(ascii) || ascii == 0 => {
-                self.number_font(text.ascii_font, width / 2)
-            }
-            _ => sized(text.ascii_font, width / 2),
+            Encoding::Unicode => glyphs,
+            _ if self.reads_by_size(ascii) => FontRead::GrayFont0 { file: ascii, size },
+            Encoding::Ascii => glyphs,
+            _ => FontRead::BitmapFont0 { width: size },
         }
     }
 
