@@ -30,7 +30,8 @@ pub(crate) enum Mark<'a> {
     /// A block of `w` × `h`, all set: what the panel reads from erased
     /// flash, standing in for what it would read from elsewhere.
     Solid { w: u16, h: u16 },
-    /// A cell `w` wide that draws nothing.
+    /// A cell `w` wide that draws nothing: a gray font 0's space, or 0 wide
+    /// for a code it has no entry for.
     Blank { w: u16 },
     /// An outlined box standing in for a character the simulator can't
     /// draw: a two-byte one.
@@ -39,9 +40,9 @@ pub(crate) enum Mark<'a> {
 
 impl<'a> Mark<'a> {
     /// Character `code` as a panel reads it by `read`. A gray font 0's
-    /// glyph draws at its stored width in its cell.
-    // ASSUME: in a gray font 0, a space, and a code without an entry, draw
-    // nothing in a whole cell.
+    /// glyph draws at its stored width in its cell, its space in a whole
+    /// cell whatever width its entry gives, and a code it has no entry for
+    /// draws nothing and takes no room.
     pub fn read(set: &'a DwinSet, read: FontRead, code: u32) -> Self {
         let (w, h) = cell(set, read);
         let solid = Mark::Solid { w, h };
@@ -52,7 +53,8 @@ impl<'a> Mark<'a> {
                 };
                 match u16::try_from(code).ok().and_then(|code| sized.get(code)) {
                     Some(GrayChar::Glyph(glyph)) => Mark::Gray { glyph, scale: 16 },
-                    _ => Mark::Blank { w },
+                    Some(_) => Mark::Blank { w },
+                    None => Mark::Blank { w: 0 },
                 }
             }
             FontRead::BitmapFont0 { width } => set
@@ -262,10 +264,10 @@ mod tests {
         let mark = Mark::read(&set, size(5), 'I'.into());
         assert_matches!(mark, Mark::Gray { scale: 16, .. });
         assert_eq!((mark.width(), mark.ink()), (6, Some((0, 4))));
-        // A space, and a code without an entry, draw nothing in a cell.
-        for code in [' ', 'J'] {
-            assert_matches!(Mark::read(&set, size(5), code.into()), Mark::Blank { w: 6 });
-        }
+        // A space draws nothing in a cell, a code without an entry nothing
+        // at all.
+        assert_matches!(Mark::read(&set, size(5), ' '.into()), Mark::Blank { w: 6 });
+        assert_matches!(Mark::read(&set, size(5), 'J'.into()), Mark::Blank { w: 0 });
         // A size the font lacks, and no font at all, as erased flash.
         assert_matches!(
             Mark::read(&set, size(7), 'I'.into()),

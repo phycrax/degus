@@ -4,7 +4,7 @@
 use degus_set::controls::{
     Align, Encoding, GrayTextVar, Spacing, TextAlign, TextVar, VerticalAlign,
 };
-use degus_set::font::{GrayChar, GrayEncoding};
+use degus_set::font::{Depth, GlyphAlign, GrayChar, GrayEncoding};
 use degus_set::icl::image::{Rgb, RgbImage};
 use degus_set::{DwinSet, FontRead};
 
@@ -40,8 +40,8 @@ pub(crate) fn text_bytes(vp: &VpSpace, text: &TextVar) -> Vec<u8> {
 }
 
 /// The bytes of a text stored from `at`: at most `length`, ending before
-/// the end mark, which in UTF-16 (`units`) is a whole unit.
-// ASSUME: `00 00` ends text anywhere `FF FF` does.
+/// the end mark, `00 00` or `FF FF`, which in UTF-16 (`units`) is a whole
+/// unit and otherwise may start at any byte.
 fn read_text(vp: &VpSpace, at: u16, length: u16, units: bool) -> Vec<u8> {
     let mut bytes = vp.bytes(at, length.into());
     let is_mark = |pair: &[u8; 2]| matches!(pair, [0x00, 0x00] | [0xFF, 0xFF]);
@@ -113,6 +113,8 @@ struct Placed<'a> {
     mark: Option<Mark<'a>>,
     /// The first column drawn.
     from: u16,
+    /// Where on its line it starts, which [`break_lines`] sets.
+    x: i32,
     /// Pixels the character itself takes.
     width: i32,
     /// Pixels to the next character.
@@ -124,45 +126,54 @@ struct Placed<'a> {
 /// What a code of the text is to the layout.
 enum Item<'a> {
     Char(Placed<'a>),
-    /// A line feed.
+    /// A new line, from its start: a text display's line feed.
     Break,
+    /// Down a line, in the same column: a gray text's line feed.
+    Feed,
+    /// Back to the start of the line: a gray text's carriage return.
+    Return,
 }
 
-/// The lines `items` make in a box `w` wide: broken at line feeds, and
-/// before a character that would cross the box's right edge.
+/// The lines `items` make in a box `w` wide: broken where the items say,
+/// and before a character that would cross the box's right edge.
 fn break_lines<'a>(items: impl IntoIterator<Item = Item<'a>>, w: i32) -> Vec<Vec<Placed<'a>>> {
     let mut lines: Vec<Vec<Placed>> = vec![Vec::new()];
     let mut x = 0;
     for item in items {
-        let placed = match item {
+        let mut placed = match item {
             Item::Break => {
                 lines.push(Vec::new());
                 x = 0;
                 continue;
             }
+            Item::Feed => {
+                lines.push(Vec::new());
+                continue;
+            }
+            Item::Return => {
+                x = 0;
+                continue;
+            }
             Item::Char(placed) => placed,
         };
-        let mut line = lines.last_mut().expect("there is always a line");
-        if !line.is_empty() && x + placed.width > w {
-            line = lines.push_mut(Vec::new());
+        if x > 0 && x + placed.width > w {
+            lines.push(Vec::new());
             x = 0;
         }
+        placed.x = x;
         x += placed.advance;
-        line.push(placed);
+        lines
+            .last_mut()
+            .expect("there is always a line")
+            .push(placed);
     }
     lines
 }
 
 /// The pixels the panel takes a line for when it aligns it: its
-/// characters' layout widths and spacing, but not the last one's spacing.
+/// characters' layout widths, without the character spacing.
 fn line_width(line: &[Placed]) -> i32 {
-    match line.split_last() {
-        Some((last, rest)) => {
-            let spaced = |p: &Placed| p.layout + p.advance - p.width;
-            rest.iter().map(spaced).sum::<i32>() + last.layout
-        }
-        None => 0,
-    }
+    line.iter().map(|p| p.layout).sum()
 }
 
 /// Draws `lines` in `area` from row `y` on, each `line_h` high and
@@ -183,12 +194,11 @@ fn draw_lines(
         if y + line_h > area.bottom() {
             break;
         }
-        let mut x = area.x + align((area.w - line_width(line)).max(0));
+        let x = area.x + align((area.w - line_width(line)).max(0));
         for placed in line {
             if let Some(mark) = placed.mark {
-                mark.draw(fb, x, y, placed.from, area, color);
+                mark.draw(fb, x + placed.x, y, placed.from, area, color);
             }
-            x += placed.advance;
         }
         y += line_h + line_spacing;
     }
@@ -198,11 +208,12 @@ fn draw_lines(
 ///
 /// Panels lay text out by `font_width` × `font_height`, and draw it with
 /// the font's cells: a character counts `font_width` when the line is
-/// centred or right-aligned, and the text is centred vertically by
-/// `font_height`, while lines advance by the cells' height.
-// ASSUME: the ASCII of two-byte text counts half the font width when the
-// line is aligned, and its lines advance by `font_height`.
-// ASSUME: `char_spacing` counts when the line is aligned.
+/// centred or right-aligned, without the character spacing, and the text
+/// is centred vertically by `font_height`, while lines advance by the
+/// cells' height.
+// ASSUME: the ASCII of two-byte text counts its size, half the font
+// height, when the line is aligned, and its lines advance by
+// `font_height`. A panel tried it with square fonts only.
 pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &DwinSet) {
     let area = Rect::from_area(text.area);
     let read = set.text_font(text);
@@ -213,25 +224,33 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
     };
     let items = codes(&text_bytes(vp, text), text.encoding)
         .into_iter()
+        // CR LF breaks the line, whatever the font's entries.
+        // ASSUME: a line feed alone starts a line, a carriage return alone
+        // draws nothing.
         .filter_map(|code| match code.value() {
             0x0D => None,
             0x0A => Some(Item::Break),
             _ => {
                 let mark = mark(code, text, read, set);
                 let cell = i32::from(mark.width());
-                // Proportional, a character takes its inked columns, or its
-                // whole cell when it draws nothing.
+                // Proportional, a character takes its inked columns, and
+                // one that draws nothing in a cell half the font height.
+                // ASSUME: a blank glyph takes half the font height in
+                // proportional text; a panel's space came out 23 to 25 px
+                // at 16 × 48.
                 let (from, width) = match (text.spacing, mark.ink()) {
                     (Spacing::Proportional, Some((start, end))) => (start, i32::from(end - start)),
+                    (Spacing::Proportional, None) if cell > 0 => (0, font_height / 2),
                     _ => (0, cell),
                 };
                 let layout = match (text.encoding, code) {
                     (Encoding::Ascii | Encoding::Unicode, _) | (_, Code::Two(_)) => font_width,
-                    (_, Code::One(_)) => font_width / 2,
+                    (_, Code::One(_)) => font_height / 2,
                 };
                 Some(Item::Char(Placed {
                     mark: Some(mark),
                     from,
+                    x: 0,
                     width,
                     advance: width + i32::from(text.char_spacing),
                     layout,
@@ -246,12 +265,12 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
     if single && text.vertical_align == VerticalAlign::Center {
         y += (area.h - font_height).max(0) / 2;
     }
-    // ASSUME: right to left draws like right alignment.
+    // Panels draw right to left, alignment 3, centred.
     let align = |free| match text.align {
         _ if !single => 0,
         TextAlign::Left => 0,
-        TextAlign::Right | TextAlign::RightToLeft => free,
-        TextAlign::Center => free / 2,
+        TextAlign::Right => free,
+        TextAlign::Center | TextAlign::RightToLeft => free / 2,
     };
     let color = rgb565(text.color);
     draw_lines(
@@ -281,11 +300,14 @@ fn text_encoding(encoding: GrayEncoding) -> Encoding {
 ///
 /// The text is in the font's encoding, as DWIN's editor writes a gray
 /// text's first text: UTF-16 for a Unicode font. Each code takes the font's
-/// entry for it: a glyph or a space, its width scaled, or a line break. A
-/// glyph mixes the text colour into the page by its coverage.
-// ASSUME: a code the font has no entry for draws nothing and takes no
-// room; a carriage return entry draws nothing.
-// ASSUME: the font's glyph alignment byte changes nothing.
+/// entry for it: a glyph or a space, its width scaled; a line feed, which
+/// moves down a line in the same column; or a carriage return, which moves
+/// back to the start of the line. A code without an entry draws nothing
+/// and takes no room. A glyph mixes the text colour into the page by its
+/// coverage. Panels draw nothing with a font whose glyph alignment is
+/// right, or whose glyphs are 8-bit.
+// ASSUME: the character spacing doesn't count when the line is aligned,
+// as in text displays.
 pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar, set: &DwinSet) {
     let area = Rect::from_area(text.area);
     let color = rgb565(text.color);
@@ -300,6 +322,9 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
         }
         return;
     };
+    if font.align == GlyphAlign::Right || font.depth() == Depth::Eight {
+        return;
+    }
 
     let scale = text.scale;
     let cell = i32::from(scaled(font.width().into(), scale));
@@ -312,6 +337,7 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
         Item::Char(Placed {
             mark,
             from: 0,
+            x: 0,
             width,
             advance: width + i32::from(text.char_spacing),
             layout: width,
@@ -321,8 +347,8 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
         codes(&bytes, encoding)
             .into_iter()
             .filter_map(|code| match font.get(code.value())? {
-                GrayChar::LineFeed { .. } => Some(Item::Break),
-                GrayChar::CarriageReturn { .. } => None,
+                GrayChar::LineFeed { .. } => Some(Item::Feed),
+                GrayChar::CarriageReturn { .. } => Some(Item::Return),
                 GrayChar::Space { width } => Some(place(None, *width)),
                 GrayChar::Glyph(glyph) => {
                     Some(place(Some(Mark::Gray { glyph, scale }), glyph.width))

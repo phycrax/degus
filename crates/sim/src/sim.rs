@@ -9,6 +9,7 @@ use degus_set::config::Config;
 use degus_set::controls::{
     BarDataType, Display, Encoding, Keyboard, PageControls, ProgressBar, TouchAction,
 };
+use degus_set::font::{Depth, GlyphAlign};
 use degus_set::{DwinSet, File, Font, FontRead, Size};
 
 use crate::audio::{Samples, Sound};
@@ -391,6 +392,17 @@ impl Sim {
                         ));
                     }
                     reads.push((at, self.set.text_font(text)));
+                }
+                Display::GrayText(text)
+                    if self.set.gray_font(text.font).is_some_and(|font| {
+                        font.align == GlyphAlign::Right || font.depth() == Depth::Eight
+                    }) =>
+                {
+                    notes.push(format!(
+                        "{at}: font {} is 8-bit or aligns its glyphs right, with which a panel \
+                         draws nothing, so its text draws nothing",
+                        text.font
+                    ));
                 }
                 Display::GrayText(text) if self.set.gray_font(text.font).is_none() => {
                     notes.push(format!(

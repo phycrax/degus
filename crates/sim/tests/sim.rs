@@ -9,10 +9,11 @@ use degus_codec::{Address, Crc, MAX_FRAME, Request, Response};
 use degus_set::config::{Audio, Config};
 use degus_set::controls::{
     Align, Area, DataInput, DataVar, Display, Encoding, GrayTextVar, IconVar, KeyCode, Keyboard,
-    Point, ProgressBar, Spacing, TextVar, Touch, TouchAction, rgb565,
+    Point, ProgressBar, Spacing, TextAlign, TextVar, Touch, TouchAction, rgb565,
 };
 use degus_set::font::{
-    Bitmap, BitmapFont, BitmapFont0, Depth, GrayChar, GrayEncoding, GrayFont, GrayFont0, GrayGlyph,
+    Bitmap, BitmapFont, BitmapFont0, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont,
+    GrayFont0, GrayGlyph,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
@@ -678,20 +679,59 @@ fn numbers_read_other_fonts_at_their_size() {
 }
 
 #[test]
-fn two_byte_text_reads_ascii_from_font_0_by_width() {
-    // ASCII at half the width: font 0's 8 × 16 glyphs, each in its cell.
-    let mut set = panel();
-    if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
-        text.encoding = Encoding::Gbk;
-        text.ascii_font = 0;
-        text.font = 0;
-        text.font_width = 16;
+fn two_byte_text_reads_ascii_from_font_0_by_half_its_height() {
+    // ASCII at half the height, 8, from font 0's 8 × 16 glyphs, each in its
+    // cell, whatever its ascii_font names when that is no gray font 0.
+    for ascii_font in [0, 5] {
+        let mut set = panel();
+        if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
+            text.encoding = Encoding::Gbk;
+            text.ascii_font = ascii_font;
+            text.font = 0;
+            text.font_width = 24;
+        }
+        let mut sim = Sim::new(set);
+        assert_eq!(notes(&mut sim), Vec::<String>::new());
+        sim.write_vp(0x2000, &[0x4142, 0x4344]).unwrap(); // ABCD
+        let fb = sim.render();
+        assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76, 84]);
     }
+}
+
+#[test]
+fn gray_fonts_0_skip_the_codes_they_lack() {
+    // Without 'B' and '3', text and numbers close up: a code without an
+    // entry draws nothing and takes no room.
+    let mut set = panel();
+    let mut font0 = gray_font0(8);
+    let mut sized = font0.remove(8).unwrap();
+    sized.remove(u16::from(b'B'));
+    sized.remove(u16::from(b'3'));
+    font0.insert(8, sized).unwrap();
+    set.fonts.insert(0, font0.into());
     let mut sim = Sim::new(set);
-    assert_eq!(notes(&mut sim), Vec::<String>::new());
+    sim.write_vp(0x1001, &[235]).unwrap(); // 23.5
     sim.write_vp(0x2000, &[0x4142, 0x4344]).unwrap(); // ABCD
     let fb = sim.render();
-    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76, 84]);
+    assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), [10, 18, 26]);
+    assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [60, 68, 76]);
+}
+
+#[test]
+fn aligned_text_leaves_out_the_character_spacing() {
+    // Centred, AB counts 2 × 8 in the box 60 wide whatever its spacing, so
+    // it starts 22 in. Right to left draws centred too.
+    for align in [TextAlign::Center, TextAlign::RightToLeft] {
+        let mut set = panel();
+        if let Display::Text(text) = &mut set.controls.page_mut(0).display[2] {
+            text.align = align;
+            text.char_spacing = 4;
+        }
+        let mut sim = Sim::new(set);
+        sim.write_vp(0x2000, &[0x4142]).unwrap(); // AB
+        let fb = sim.render();
+        assert_eq!(lit_columns(&fb, 60, 60, 45, WHITE), [82, 94], "{align:?}");
+    }
 }
 
 #[test]
@@ -921,6 +961,57 @@ fn scales_and_aligns_gray_text() {
     assert_eq!(lit_columns(&fb, 100, 20, 64, WHITE), [114, 115, 118, 119]);
     assert_eq!(lit_columns(&fb, 100, 20, 71, WHITE), [114, 115, 118, 119]);
     assert_near(&fb, 114, 72, NAVY);
+}
+
+#[test]
+fn gray_text_feeds_and_returns_like_a_typewriter() {
+    let mut sim = Sim::new(gray_panel(gray_text()));
+    // A, a line feed, A: down a line, in the same column, after the first
+    // A's 3 columns and the spacing.
+    sim.write_vp(0x3000, &[0x0041, 0x000A, 0x0041]).unwrap();
+    let fb = sim.render();
+    assert_near(&fb, 60, 70, NAVY);
+    assert_near(&fb, 64, 70, WHITE);
+    // Two spaces, a carriage return, A: back to the start of the line.
+    sim.write_vp(0x3000, &[0x0020, 0x0020, 0x000D, 0x0041])
+        .unwrap();
+    let fb = sim.render();
+    assert_near(&fb, 60, 64, WHITE);
+
+    // Without a line feed entry, the code draws nothing and takes no room.
+    let mut font = gray_font();
+    font.remove(0x0A);
+    let mut set = gray_panel(gray_text());
+    set.fonts.insert(7, font.into());
+    let mut sim = Sim::new(set);
+    sim.write_vp(0x3000, &[0x0041, 0x000A, 0x0041]).unwrap();
+    let fb = sim.render();
+    assert_near(&fb, 64, 64, WHITE);
+    assert_near(&fb, 64, 70, NAVY);
+}
+
+#[test]
+fn gray_text_draws_nothing_with_right_aligned_or_8_bit_fonts() {
+    let mut right = gray_font();
+    right.align = GlyphAlign::Right;
+    let mut eight = GrayFont::new(4, 4, GrayEncoding::Unicode, Depth::Eight);
+    let a = GrayGlyph::from_fn(3, 4, 4, |_, _| 255);
+    eight.insert(u16::from(b'A'), GrayChar::Glyph(a)).unwrap();
+    for font in [right, eight] {
+        let mut set = gray_panel(gray_text());
+        set.fonts.insert(7, font.into());
+        let mut sim = Sim::new(set);
+        assert_eq!(
+            notes(&mut sim),
+            [
+                "page 0, display control 4: font 7 is 8-bit or aligns its glyphs right, with \
+                 which a panel draws nothing, so its text draws nothing"
+            ]
+        );
+        sim.write_vp(0x3000, &[0x0041]).unwrap();
+        let fb = sim.render();
+        assert_near(&fb, 60, 64, NAVY);
+    }
 }
 
 #[test]

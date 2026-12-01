@@ -54,36 +54,26 @@ Display controls:
   integer part. A float that is not finite shows `-`. (`number.rs`)
 - A bitmap font 0's glyphs, read by width, draw at their own size, *w* ×
   2*w*, whatever height the control gives. (`font.rs`)
-- In a gray font 0, a space and a code without an entry draw nothing in a
-  whole cell. (`font.rs`)
-- In the two-byte encodings, ASCII from a font other than 0 is read as
-  glyphs of half the width, as data variables read such a font, and from a
-  gray font 0 at half the font width. A panel drew it so only with square
-  fonts, where half the height is the same. (`degus-set`, `text.rs`)
-- In the two-byte encodings, ASCII counts half the font width when a line
-  is aligned, and lines advance by `font_height`. (`text.rs`)
-- `char_spacing` counts when a line is aligned. (`text.rs`)
-- Data inputs read their font as data variables do. (`render.rs`)
-- Text ends at `00 00` wherever it would end at `FF FF`. (`text.rs`)
-- In proportional text, a character that draws nothing takes its whole
-  cell. (`text.rs`)
-- Right-to-left text draws like right-aligned text. (`text.rs`)
+- In the two-byte encodings, ASCII counts its size, half the font height,
+  when a line is aligned, and lines advance by `font_height`. A panel
+  counted half the font, tried only with square fonts, and advanced 24 ×
+  48 text by 48, as its ASCII's cells are high too. (`text.rs`)
+- In proportional text, a glyph that draws nothing takes half the font
+  height: a panel's space came out 23 to 25 px at 16 × 48. A gray font 0's
+  space takes its cell, which is half the font height in the fonts degus
+  draws. (`text.rs`)
+- In text displays, a line feed alone starts a line and a carriage return
+  alone draws nothing; CR LF together break the line as the guide says.
+  (`text.rs`)
 
 Gray texts (DGUSII text, `5A 16`):
 
-- The text is in the gray font's encoding, as DWIN's editor encodes a gray
-  text's first text in file 22: UTF-16 for a Unicode font, one or two
-  bytes for the two-byte encodings. It ends as text displays do.
-  (`text.rs`)
-- Each code takes the font's entry: a glyph or a space takes its width
-  plus the character spacing, a line feed entry starts a line, a carriage
-  return entry draws nothing. A code without an entry draws nothing and
-  takes no room. (`text.rs`)
+- The text ends as text displays do. (`text.rs`)
+- `char_spacing` doesn't count when a line is aligned, as in text
+  displays. (`text.rs`)
 - A glyph mixes the text colour into the page by its coverage. (`font.rs`)
-- The scale draws glyphs, their widths and the line at `scale` / 16 of the
-  font's size, rounded down, each pixel the nearest of the glyph's.
-  (`font.rs`)
-- The font's glyph alignment byte changes nothing. (`text.rs`)
+- At a scale that doesn't divide a font's size exactly, sizes round down,
+  and each pixel takes the nearest of the glyph's. (`font.rs`)
 - A gray text whose font is not one of the set's gray fonts draws its box
   solid, as erased flash, once it has text. (`text.rs`)
 
@@ -178,7 +168,27 @@ control reads, and how.
   in its cell when the bit is clear, and at its glyph's width when it is
   set, the opposite of what the guide says (§7.13.1). A gray text is the
   other way round. Either way, `char_spacing` adds to every character's
-  advance. (`text.rs`)
+  advance, but doesn't count when a text display aligns a line. (`text.rs`)
+- Two-byte text reads its ASCII at half the font height, as one-byte text
+  does: from `ascii_font` by size when it is a gray font 0, and otherwise
+  from file 0 as a bitmap font 0, by width, whatever `ascii_font` names and
+  whatever file 0 holds. (`degus-set`)
+- In a gray font 0, a code without an entry draws nothing and takes no
+  room, in text and numbers alike, and a space takes a whole cell whatever
+  width its entry gives. (`font.rs`)
+- Text displays draw alignment 3, right to left, centred, and end text at
+  `00 00` or `FF FF` wherever the mark starts. (`text.rs`)
+- Data inputs read their font as data variables do, and draw what is typed
+  right-aligned, its cells' top right at `position`. (`render.rs`)
+- Gray texts: the text is in the font's encoding, UTF-16 for a Unicode font
+  and bytes for GB2312, its ASCII single bytes. Each code takes the font's
+  entry: a glyph or a space takes its width plus the character spacing; a
+  line feed moves down a line in the same column; a carriage return moves
+  back to the start of the line. A code without an entry, a line feed or a
+  carriage return included, draws nothing and takes no room. The scale
+  draws a font's cells at `scale` / 16 of their size. A font whose glyph
+  alignment byte is 2, or whose glyphs are 8-bit, draws nothing.
+  (`text.rs`)
 
 ## Not simulated
 

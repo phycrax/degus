@@ -156,7 +156,6 @@ impl Sim {
     /// The marks of `text` as the font of numbers, read by `read`, each
     /// with its first column drawn and its advance: its whole cell, or its
     /// ink when proportional.
-    // ASSUME: data inputs read their font as data variables do.
     fn number_line(
         &self,
         read: FontRead,
