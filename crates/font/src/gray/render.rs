@@ -33,6 +33,23 @@ pub struct GrayOptions {
     /// [`GrayEncoding::Unicode`], or [`GrayEncoding::Ascii`] for one byte a
     /// character, each character's code its byte. degus draws no other.
     pub encoding: GrayEncoding,
+    pub placement: Placement,
+}
+
+/// Where a gray font's glyphs sit in their width, which panels advance
+/// text by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Placement {
+    /// As DWIN's UnicodeGrayFont places them: each moved left until its ink
+    /// starts in its first column, and as wide as its ink. Text then spaces
+    /// characters by its `char_spacing` alone.
+    #[default]
+    Ink,
+    /// Where the face places them in their advance, each as wide as its
+    /// advance, rounded: text spaces characters as the face does, less its
+    /// kerning, with a `char_spacing` of 0. Ink before the pen position
+    /// moves right into the glyph, and ink past the advance widens it.
+    Advance,
 }
 
 impl GrayOptions {
@@ -46,6 +63,7 @@ impl GrayOptions {
             depth: Depth::Four,
             hinting: true,
             encoding: GrayEncoding::Unicode,
+            placement: Placement::Ink,
         }
     }
 }
@@ -61,10 +79,11 @@ struct Drawn {
 
 impl GrayFont {
     /// Draws `chars` from a TrueType or OpenType font into a gray font in
-    /// [`GrayOptions::encoding`], placed as DWIN's UnicodeGrayFont places them: each moved left
-    /// until its ink starts in the glyph's first column, and as wide as its
-    /// ink. A character without ink, such as U+3000, keeps its advance as
-    /// its width. Characters the font lacks are left out.
+    /// [`GrayOptions::encoding`], placed by [`GrayOptions::placement`]: as
+    /// DWIN's UnicodeGrayFont places them by default, each moved left until
+    /// its ink starts in the glyph's first column, and as wide as its ink.
+    /// A character without ink, such as U+3000, keeps its advance as its
+    /// width. Characters the font lacks are left out.
     ///
     /// The characters share a baseline that puts the font's line in the
     /// middle of the glyph's height; ink outside the glyph is cut off. The
@@ -131,7 +150,7 @@ impl GrayFont {
             None => {
                 let widest = drawn
                     .iter()
-                    .filter_map(|d| d.ink.map(|(first, last)| (last - first + 1) as u32))
+                    .filter_map(|d| d.ink.map(|ink| place(&d.glyph, ink, options.placement).1))
                     .max()
                     .unwrap_or(1);
                 match depth {
@@ -147,11 +166,11 @@ impl GrayFont {
         let mut font = GrayFont::new(w, h, encoding, depth);
         for Drawn { code, glyph, ink } in drawn {
             let gray = match ink {
-                Some((first, last)) => {
-                    let ink_width = ((last - first + 1) as u32).min(width) as u8;
+                Some(ink) => {
+                    let (left, glyph_width) = place(&glyph, ink, options.placement);
                     let top = baseline - glyph.top;
-                    GrayGlyph::from_fn(ink_width, w, h, |x, y| {
-                        let coverage = glyph.at(i32::from(x) + first, i32::from(y) - top);
+                    GrayGlyph::from_fn(glyph_width.min(width) as u8, w, h, |x, y| {
+                        let coverage = glyph.at(i32::from(x) - left, i32::from(y) - top);
                         quantize(coverage, depth)
                     })
                 }
@@ -276,6 +295,20 @@ impl MultiSizeGrayFont {
                 .expect("a size of a multi-size gray font, ASCII and 4-bit");
         }
         Ok(font)
+    }
+}
+
+/// Where `glyph`, whose ink spans columns `first` to `last` of its
+/// coverage box, sits in a gray glyph placed by `placement`: the column the
+/// coverage box starts at, and the gray glyph's width.
+fn place(glyph: &Glyph, (first, last): (i32, i32), placement: Placement) -> (i32, u32) {
+    match placement {
+        Placement::Ink => (-first, (last - first + 1) as u32),
+        Placement::Advance => {
+            let left = glyph.left.max(-first);
+            let advance = glyph.advance.round().max(0.0) as u32;
+            (left, advance.max((left + last + 1) as u32))
+        }
     }
 }
 

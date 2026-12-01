@@ -8,7 +8,7 @@ use std::assert_matches;
 
 use degus_font::{
     Depth, Error, GrayChar, GrayEncoding, GrayFont, GrayGlyph, GrayOptions, MultiSizeGrayFont,
-    MultiSizeGrayOptions,
+    MultiSizeGrayOptions, Placement,
 };
 use ttf::{TestFont, glyph, rect};
 
@@ -81,6 +81,45 @@ fn gray_glyphs_are_moved_to_their_ink_and_share_a_baseline() {
     assert_eq!(font.get(0x0D), Some(&GrayChar::CarriageReturn { width: 6 }));
     assert_eq!(font.get(0x0A), Some(&GrayChar::LineFeed { width: 6 }));
     assert_eq!(font.chars().count(), 6);
+}
+
+#[test]
+fn gray_glyphs_placed_by_advance_keep_their_place_in_it() {
+    // At 20 px per em each advance is 10 px: '0' keeps its ink at x 2 to 8
+    // and '|' at 3 to 7. 'j' starts 2 px before its pen position, so it
+    // moves right to start in the first column.
+    let font = TestFont {
+        units_per_em: 1000,
+        ascent: 800,
+        descent: -200,
+        monospace: false,
+        glyphs: vec![
+            glyph('0', 500, vec![rect(100, 0, 400, 700)]),
+            glyph('|', 500, vec![rect(150, -200, 350, 800)]),
+            glyph('j', 500, vec![rect(-100, -200, 300, 700)]),
+        ],
+    };
+    let options = GrayOptions {
+        hinting: false,
+        placement: Placement::Advance,
+        ..GrayOptions::new(20.0)
+    };
+    let face = Face::new(font.build()).unwrap();
+    let font = GrayFont::render(&face, "0|j".chars(), &options).unwrap();
+    let size = (10, 20);
+    assert_eq!((font.width(), font.height()), size);
+    assert_eq!(
+        font.glyph(u16::from(b'0')),
+        Some(&gray_block(10, size, (2, 8), (2, 16)))
+    );
+    assert_eq!(
+        font.glyph(u16::from(b'|')),
+        Some(&gray_block(10, size, (3, 7), (0, 20)))
+    );
+    assert_eq!(
+        font.glyph(u16::from(b'j')),
+        Some(&gray_block(10, size, (0, 8), (2, 20)))
+    );
 }
 
 #[test]
