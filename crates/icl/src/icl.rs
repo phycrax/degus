@@ -131,25 +131,33 @@ impl Icl {
         if be32(bytes, 8) as usize != bytes.len() - CRC_START {
             return Err(Error::Damaged("its length field does not match its length"));
         }
-        if u16::from_le_bytes([bytes[6], bytes[7]]) != checksum(&bytes[CRC_START..]) {
-            return Err(Error::Damaged("its CRC does not match"));
-        }
-        let max_id = u16::from_be_bytes([bytes[13], bytes[14]]);
-        if HEADER_LEN + 4 * (usize::from(max_id) + 1) > bytes.len() {
-            return Err(Error::Damaged("its offset table runs past its end"));
-        }
-
+        // The CRC isn't checked: DWIN's factory demo set ships an ICL whose
+        // CRC is FFFF, never computed, and panels ignore a gray font's CRC.
+        // Bytes 13 and 14 hold the highest icon ID as AllTool writes them,
+        // the number of icons as other DWIN tools do, and the offset table
+        // is as long as either, or longer: it runs up to the first record.
         let mut icl = Icl::new();
-        for id in 0..=max_id {
+        let mut table_end = bytes.len();
+        let mut id = 0u16;
+        while HEADER_LEN + 4 * (usize::from(id) + 1) <= table_end {
             let offset = be32(bytes, HEADER_LEN + 4 * usize::from(id)) as usize;
-            if offset == 0 {
-                continue;
+            if offset != 0 {
+                if offset < HEADER_LEN + 4 * (usize::from(id) + 1) {
+                    return Err(Error::Damaged(
+                        "an icon's record starts in its offset table",
+                    ));
+                }
+                table_end = table_end.min(offset);
+                let icon = read_record(bytes, offset).map_err(|source| Error::Icon {
+                    id,
+                    source: Box::new(source),
+                })?;
+                icl.icons.insert(id, icon);
             }
-            let icon = read_record(bytes, offset).map_err(|source| Error::Icon {
-                id,
-                source: Box::new(source),
-            })?;
-            icl.icons.insert(id, icon);
+            let Some(next) = id.checked_add(1) else {
+                break;
+            };
+            id = next;
         }
         Ok(icl)
     }

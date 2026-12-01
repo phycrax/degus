@@ -333,10 +333,27 @@ fn rejects_what_it_cannot_read() {
     assert_matches!(changed(5, b'2'), Err(Error::NotIcl));
     assert_matches!(changed(12, 3), Err(Error::Version(3)));
     assert_matches!(changed(15, 1), Err(Error::Encrypted(1)));
-    // A changed byte no longer matches the CRC.
-    assert_matches!(changed(bytes.len() - 20, 0x55), Err(Error::Damaged(_)));
     assert_matches!(
         Icl::from_bytes(&bytes[..bytes.len() - 4]),
         Err(Error::Damaged(_))
     );
+}
+
+#[test]
+fn reads_icls_whatever_their_icon_count_and_crc() {
+    // DWIN's tools write the highest icon ID or the number of icons, and
+    // DWIN's factory demo set has an ICL whose CRC is FFFF, never computed.
+    // The offset table runs up to the first record either way.
+    let mut builder = IclBuilder::new(IclOptions::default());
+    builder.insert(0, IconSource::Image(gradient(8, 8)));
+    let icl = builder.build().unwrap();
+    let bytes = icl.to_bytes(32).unwrap();
+    assert_eq!(be16(&bytes, 13), 0);
+    let changed = |at: usize, value: [u8; 2]| {
+        let mut bytes = bytes.clone();
+        bytes[at..at + 2].copy_from_slice(&value);
+        Icl::from_bytes(&bytes).unwrap()
+    };
+    assert_eq!(changed(13, [0, 1]), icl);
+    assert_eq!(changed(6, [0xFF, 0xFF]), icl);
 }
