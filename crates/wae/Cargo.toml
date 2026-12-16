@@ -2,6 +2,7 @@
 name = "degus-wae"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Builds DWIN T5L WAE (DGUS_2) audio libraries"
 
 [dependencies]

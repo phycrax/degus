@@ -2,6 +2,7 @@
 name = "degus-font"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Builds and reads DWIN T5L font files"
 
 [dependencies]

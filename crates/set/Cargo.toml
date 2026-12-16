@@ -2,6 +2,7 @@
 name = "degus-set"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Builds and reads the DWIN_SET folder of DWIN T5L displays"
 
 [dependencies]

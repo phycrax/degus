@@ -2,6 +2,7 @@
 name = "degus-driver"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Talks to DWIN T5L displays over their UART from async firmware"
 categories = ["embedded", "no-std"]
 
