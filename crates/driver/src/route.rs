@@ -1,8 +1,9 @@
 //! What the display sends without being asked, and what the runner drops.
 
-use degus_codec::{Address, DecodeError, Space};
 use degus_serde::Deserializer;
 use serde::Deserialize;
+
+use crate::{Address, DecodeError, FrameDecodeError, Space};
 
 /// A data frame the display sent without being asked: with auto-upload on,
 /// a VP a touch control changed.
@@ -66,7 +67,7 @@ pub enum RouteError {
     Unhandled(Address, u8),
     /// The upload from this address failed to decode.
     #[error("the upload from {0:?} failed to decode: {1}")]
-    Decode(Address, degus_serde::DecodeError),
+    Decode(Address, DecodeError),
 }
 
 /// Takes the uploads off the [`Runner`](crate::Runner).
@@ -101,7 +102,7 @@ pub enum Fault {
     /// Bytes that are no frame, or a frame that broke off, failed its CRC
     /// or has a command no display sends.
     #[error("dropped a bad frame: {0}")]
-    Frame(DecodeError),
+    Frame(FrameDecodeError),
     /// An acknowledgement from this space, which no write waits for.
     #[error("an ack from {0:?} that no write waits for")]
     UnmatchedAck(Space),

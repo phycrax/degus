@@ -55,20 +55,21 @@
 mod route;
 
 use degus_codec::{Accumulator, Feed, Request, Response};
-pub use degus_codec::{Address, Crc, Space};
+pub use degus_codec::{Address, Crc, DecodeError as FrameDecodeError, EncodeError as FrameEncodeError, Space};
+pub use degus_serde::{DecodeError, EncodeError};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use embassy_sync::signal::Signal;
-use embedded_io_async::{Error as _, ErrorKind, Read as IoRead, Write as IoWrite};
+use embedded_io_async::{Read as IoRead, Write as IoWrite};
 pub use route::{Fault, RouteError, Router, Upload};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Why a request failed.
+/// Why a request failed. `E` is the transport's write error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
-pub enum Error {
+pub enum Error<E> {
     /// The [`Runner`] has stopped, so nothing would take the answer. A
     /// request made before it first runs waits for it instead.
     #[error("the runner has stopped")]
@@ -76,29 +77,30 @@ pub enum Error {
     /// The request does not fit its frame or the request buffer, or reads
     /// the write-only curve buffer.
     #[error("the request does not fit: {0}")]
-    Frame(degus_codec::EncodeError),
+    Frame(FrameEncodeError),
     /// The value has no layout in VP space.
     #[error("the value failed to encode: {0}")]
-    Encode(degus_serde::EncodeError),
+    Encode(EncodeError),
     /// The transport failed to write.
     #[error("the transport failed to write: {0:?}")]
-    Io(ErrorKind),
+    Io(E),
     /// The answer from this address failed to decode.
     #[error("the answer from {0:?} failed to decode: {1}")]
-    Decode(Address, degus_serde::DecodeError),
+    Decode(Address, DecodeError),
 }
 
-/// Why the [`Runner`] stopped: the transport failed.
+/// Why the [`Runner`] stopped: the transport failed. `E` is the
+/// transport's read error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
-pub enum RunError {
+pub enum RunError<E> {
     /// The transport's input ended.
     #[error("the transport's input ended")]
     UnexpectedEof,
     /// The transport failed to read.
     #[error("the transport failed to read: {0:?}")]
-    Io(ErrorKind),
+    Io(E),
 }
 
 /// How the display is set up, passed to [`new`].
@@ -316,7 +318,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
     ///
     /// Not generic, so every request shares one copy of it. Only encoding
     /// the request and decoding the answer depend on the value's type.
-    async fn transfer(&mut self, expect: Expect, len: usize) -> Result<usize, Error> {
+    async fn transfer(&mut self, expect: Expect, len: usize) -> Result<usize, Error<TX::Error>> {
         if self.shared.state.lock(|s| s.stopped) {
             return Err(Error::NotRunning);
         }
@@ -324,7 +326,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
         let seq = self.begin_request();
         let _pending = PendingGuard::new(self.shared, expect, seq);
         if let Err(e) = self.tx.write_all(&self.buf[..len]).await {
-            return Err(Error::Io(e.kind()));
+            return Err(Error::Io(e));
         }
 
         loop {
@@ -348,7 +350,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
         &mut self,
         addr: Address,
         value: &T,
-    ) -> Result<Staged<'_, 'd, M, TX>, Error> {
+    ) -> Result<Staged<'_, 'd, M, TX>, Error<TX::Error>> {
         self.stage(addr, &mut |room| {
             degus_serde::to_slice(value, room).map(|data| data.len())
         })
@@ -360,8 +362,8 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
     fn stage(
         &mut self,
         addr: Address,
-        encode: &mut dyn FnMut(&mut [u8]) -> Result<usize, degus_serde::EncodeError>,
-    ) -> Result<Staged<'_, 'd, M, TX>, Error> {
+        encode: &mut dyn FnMut(&mut [u8]) -> Result<usize, EncodeError>,
+    ) -> Result<Staged<'_, 'd, M, TX>, Error<TX::Error>> {
         let mut writer = Request::begin_write(self.buf, addr, self.crc).map_err(Error::Frame)?;
         writer.fill(encode).map_err(Error::Encode)?;
         let len = writer.finish().len();
@@ -377,7 +379,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
     /// # Errors
     ///
     /// As [`stage_write`](Self::stage_write) and [`Staged::send`].
-    pub async fn write<T: Serialize + ?Sized>(&mut self, addr: Address, value: &T) -> Result<(), Error> {
+    pub async fn write<T: Serialize + ?Sized>(&mut self, addr: Address, value: &T) -> Result<(), Error<TX::Error>> {
         self.stage_write(addr, value)?.send().await
     }
 
@@ -389,7 +391,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
     /// [`Error::NotRunning`], [`Error::Io`], [`Error::Frame`] for a read of
     /// the curve buffer, and [`Error::Decode`] if the answer is not a `T`,
     /// such as when `T` is shorter or longer than `len` units.
-    pub async fn read<T: DeserializeOwned>(&mut self, addr: Address, len: u8) -> Result<T, Error> {
+    pub async fn read<T: DeserializeOwned>(&mut self, addr: Address, len: u8) -> Result<T, Error<TX::Error>> {
         let frame = Request::Read { addr, len }
             .encode(self.buf, self.crc)
             .map_err(Error::Frame)?
@@ -421,7 +423,7 @@ impl<'a, 'd, M: RawMutex, TX: IoWrite> Staged<'a, 'd, M, TX> {
     /// # Errors
     ///
     /// [`Error::NotRunning`] and [`Error::Io`].
-    pub async fn send(&mut self) -> Result<(), Error> {
+    pub async fn send(&mut self) -> Result<(), Error<TX::Error>> {
         self.display.transfer(self.expect, self.len).await.map(|_| ())
     }
 
@@ -441,10 +443,10 @@ impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
     /// # Errors
     ///
     /// [`RunError`] once the transport fails; it never returns otherwise.
-    pub async fn run<R: Router + ?Sized>(&mut self, buf: &mut [u8], router: &mut R) -> Result<!, RunError> {
+    pub async fn run<R: Router + ?Sized>(&mut self, buf: &mut [u8], router: &mut R) -> Result<!, RunError<RX::Error>> {
         let _guard = RunGuard::new(self.shared);
         loop {
-            let n = self.rx.read(buf).await.map_err(|e| RunError::Io(e.kind()))?;
+            let n = self.rx.read(buf).await.map_err(RunError::Io)?;
             if n == 0 {
                 return Err(RunError::UnexpectedEof);
             }
