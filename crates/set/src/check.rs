@@ -2,16 +2,15 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use degus_controls::{
-    Align, Area, DataInput, DataType, DataVar, Display, Encoding, GrayTextVar, IconVar,
-    InputDataType, Keyboard, MAX_DISPLAYS_PER_PAGE, MAX_PAGES, MAX_SCALE, Point, TextAlign,
-    TextVar, Touch, TouchAction, VerticalAlign, key,
+    Align, Area, DataInput, DataType, DataVar, Display, Encoding, GrayTextVar, IconVar, InputDataType, Keyboard,
+    MAX_DISPLAYS_PER_PAGE, MAX_PAGES, MAX_SCALE, Point, TextAlign, TextVar, Touch, TouchAction, VerticalAlign, key,
 };
 use degus_font::{Depth, GlyphAlign, MultiSizeBitmapFont};
 use degus_icl::Icl;
 
 use crate::file::{
-    CHECK_FILE, CONFIG_FILE, DISPLAY_FILE, Role, TOUCH_FILE, icl_name, is_check_file,
-    is_config_file, is_lib, number, wae_name,
+    CHECK_FILE, CONFIG_FILE, DISPLAY_FILE, Role, TOUCH_FILE, icl_name, is_check_file, is_config_file, is_lib, number,
+    wae_name,
 };
 use crate::reads::FontRead;
 use crate::set::{DwinSet, Font, LAST_LIB_ID, LayoutProblem, last_number, layout_problems};
@@ -211,9 +210,7 @@ impl<'a> Checker<'a> {
             let len = match font {
                 Font::Bitmap(bitmap) => Ok(bitmap.len() * bitmap.glyph_len()),
                 Font::MultiSizeBitmap(_) => Ok(MultiSizeBitmapFont::LEN),
-                Font::Gray(_) | Font::MultiSizeGray(_) => {
-                    font.to_bytes(file).map(|bytes| bytes.len())
-                }
+                Font::Gray(_) | Font::MultiSizeGray(_) => font.to_bytes(file).map(|bytes| bytes.len()),
             };
             match len {
                 Ok(len) => files.push((name, len)),
@@ -290,9 +287,9 @@ impl<'a> Checker<'a> {
                     "overlaps {first} in the NOR database: a LIB file takes 4 KB per ID, so a \
                      large one runs into the next IDs"
                 ),
-                LayoutProblem::PastDatabase { last } => format!(
-                    "ends in LIB ID {last}, past the NOR database, which ends in ID {LAST_LIB_ID}"
-                ),
+                LayoutProblem::PastDatabase { last } => {
+                    format!("ends in LIB ID {last}, past the NOR database, which ends in ID {LAST_LIB_ID}")
+                }
             };
             self.error(Location::File(name), message);
         }
@@ -458,11 +455,7 @@ impl<'a> Checker<'a> {
         {
             self.error(
                 at.clone(),
-                format!(
-                    "limits {} to {} are the wrong way round",
-                    limits.start(),
-                    limits.end()
-                ),
+                format!("limits {} to {} are the wrong way round", limits.start(), limits.end()),
             );
         }
         self.point(at, "position", input.position);
@@ -482,10 +475,7 @@ impl<'a> Checker<'a> {
             } => {
                 self.page_reference(at, "keyboard page", keyboard);
                 if keyboard < MAX_PAGES && !self.key_pages.contains(&keyboard) {
-                    self.warning(
-                        at.clone(),
-                        format!("keyboard page {keyboard} has no keyboard keys"),
-                    );
+                    self.warning(at.clone(), format!("keyboard page {keyboard} has no keyboard keys"));
                 }
                 self.area(at, "keyboard area", area);
                 let screen = self.set.device.screen;
@@ -507,19 +497,13 @@ impl<'a> Checker<'a> {
     /// Checks a page a touch control names as `key`.
     fn page_reference(&mut self, at: &Location, key: &str, target: u16) {
         if target >= MAX_PAGES {
-            self.error(
-                at.clone(),
-                format!("{key} {target} is not below {MAX_PAGES}"),
-            );
+            self.error(at.clone(), format!("{key} {target} is not below {MAX_PAGES}"));
         } else if let Some((file, icl)) = self.backgrounds
             && !icl.icons.contains_key(&target)
         {
             self.warning(
                 at.clone(),
-                format!(
-                    "{key} {target} has no background image in {}",
-                    icl_name(file)
-                ),
+                format!("{key} {target} has no background image in {}", icl_name(file)),
             );
         }
     }
@@ -546,10 +530,7 @@ impl<'a> Checker<'a> {
                 if bar.val_min >= bar.val_max {
                     self.error(
                         at.clone(),
-                        format!(
-                            "val_min {} is not below val_max {}",
-                            bar.val_min, bar.val_max
-                        ),
+                        format!("val_min {} is not below val_max {}", bar.val_min, bar.val_max),
                     );
                 }
                 self.area(at, "area", bar.area);
@@ -569,16 +550,11 @@ impl<'a> Checker<'a> {
         if icon.icon_min > icon.icon_max {
             self.error(
                 at.clone(),
-                format!(
-                    "icon_min {} is above icon_max {}",
-                    icon.icon_min, icon.icon_max
-                ),
+                format!("icon_min {} is above icon_max {}", icon.icon_min, icon.icon_max),
             );
             return;
         }
-        if icon.val_min <= icon.val_max
-            && icon.val_max - icon.val_min != icon.icon_max - icon.icon_min
-        {
+        if icon.val_min <= icon.val_max && icon.val_max - icon.val_min != icon.icon_max - icon.icon_min {
             self.warning(
                 at.clone(),
                 format!(
@@ -597,10 +573,7 @@ impl<'a> Checker<'a> {
             (format!("{} (the background ICL)", icl_name(file)), icl)
         } else {
             let Some(icl) = self.set.icls.get(&icon.icon_lib) else {
-                self.error(
-                    at.clone(),
-                    format!("icon_lib {} is not in the set", icon.icon_lib),
-                );
+                self.error(at.clone(), format!("icon_lib {} is not in the set", icon.icon_lib));
                 return;
             };
             (icl_name(icon.icon_lib), icl)
@@ -656,11 +629,7 @@ impl<'a> Checker<'a> {
     /// `font 0's size 30 draws size 28's glyphs, 28 wide` when it shares
     /// them.
     fn cells(&self, file: u16, size: u8, cell: &str) -> String {
-        match self
-            .set
-            .multi_size_gray_font(file)
-            .and_then(|font| font.shares(size))
-        {
+        match self.set.multi_size_gray_font(file).and_then(|font| font.shares(size)) {
             Some(shared) => {
                 format!("font {file}'s size {size} draws size {shared}'s glyphs, {cell}")
             }
@@ -689,13 +658,7 @@ impl<'a> Checker<'a> {
     /// draws `chars`. `size` names the size read, for messages: `font_size
     /// 24`. Returns the size of the cells drawn, when the set has the font
     /// and it reads.
-    fn font_read(
-        &mut self,
-        at: &Location,
-        read: FontRead,
-        size_name: &str,
-        chars: &[u8],
-    ) -> Option<(u16, u16)> {
+    fn font_read(&mut self, at: &Location, read: FontRead, size_name: &str, chars: &[u8]) -> Option<(u16, u16)> {
         match read {
             FontRead::MultiSizeGray { file, size } => {
                 // Without it, the display's own font 0, which panels come
@@ -747,11 +710,7 @@ impl<'a> Checker<'a> {
                 }
                 Some((width.into(), 2 * u16::from(width)))
             }
-            FontRead::Bitmap {
-                file,
-                width,
-                height,
-            } => self.sized_font(at, file, width, height, chars),
+            FontRead::Bitmap { file, width, height } => self.sized_font(at, file, width, height, chars),
         }
     }
 
@@ -759,14 +718,7 @@ impl<'a> Checker<'a> {
     /// set's font there must be a bitmap font of that size, and draw
     /// `chars`. A font the set doesn't hold is the display's: its flash
     /// holds whatever was downloaded there.
-    fn sized_font(
-        &mut self,
-        at: &Location,
-        file: u16,
-        width: u16,
-        height: u16,
-        chars: &[u8],
-    ) -> Option<(u16, u16)> {
+    fn sized_font(&mut self, at: &Location, file: u16, width: u16, height: u16, chars: &[u8]) -> Option<(u16, u16)> {
         let set = self.set;
         let garbled = format!(
             "it is read as {width}x{height} glyphs here, so its characters would come out \
@@ -789,10 +741,7 @@ impl<'a> Checker<'a> {
                 let draws = |c: u8| found.glyph(c.into()).is_some_and(|g| !g.is_blank());
                 let missing = missing(chars, draws);
                 if !missing.is_empty() {
-                    self.warning(
-                        at.clone(),
-                        format!("font {file} draws nothing for {missing}"),
-                    );
+                    self.warning(at.clone(), format!("font {file} draws nothing for {missing}"));
                 }
                 return Some((width, height));
             }
@@ -820,9 +769,7 @@ impl<'a> Checker<'a> {
             ),
             None if file == 0 => self.error(
                 at.clone(),
-                format!(
-                    "font 0 is the display's own font 0, which holds many sizes, but {garbled}"
-                ),
+                format!("font 0 is the display's own font 0, which holds many sizes, but {garbled}"),
             ),
             None if let Some(n) = library.filter(|n| set.icls.contains_key(n)) => self.error(
                 at.clone(),
@@ -936,8 +883,7 @@ impl<'a> Checker<'a> {
                 // `font_height`, and draw it with the font's cells.
                 let off = !two_byte
                     && ((cell_w != u16::from(width) && text.align != TextAlign::Left)
-                        || (cell_h != u16::from(height)
-                            && text.vertical_align == VerticalAlign::Center));
+                        || (cell_h != u16::from(height) && text.vertical_align == VerticalAlign::Center));
                 if let FontRead::MultiSizeGray { file, size } = read
                     && off
                 {
@@ -965,9 +911,7 @@ impl<'a> Checker<'a> {
             if gray.align == GlyphAlign::Right {
                 self.error(
                     at.clone(),
-                    format!(
-                        "font {font}'s glyph alignment is right, with which panels draw nothing"
-                    ),
+                    format!("font {font}'s glyph alignment is right, with which panels draw nothing"),
                 );
             }
             if gray.depth() == Depth::Eight {
@@ -1047,10 +991,7 @@ impl<'a> Checker<'a> {
         if point.x >= screen.w || point.y >= screen.h {
             self.error(
                 at.clone(),
-                format!(
-                    "{key} ({}, {}) is outside the {screen} screen",
-                    point.x, point.y
-                ),
+                format!("{key} ({}, {}) is outside the {screen} screen", point.x, point.y),
             );
         }
     }

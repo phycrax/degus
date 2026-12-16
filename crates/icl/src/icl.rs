@@ -3,9 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{Error, Result};
-use crate::format::{
-    CRC_START, FLASH_BANK_SIZE, HEADER_LEN, MAGIC, RECORD_HEADER_LEN, SLOT_SIZE, VERSION, checksum,
-};
+use crate::format::{CRC_START, FLASH_BANK_SIZE, HEADER_LEN, MAGIC, RECORD_HEADER_LEN, SLOT_SIZE, VERSION, checksum};
 use crate::jpeg::PreparedJpeg;
 
 /// An icon library: icons by ID.
@@ -152,9 +150,7 @@ impl Icl {
             let offset = be32(bytes, HEADER_LEN + 4 * usize::from(id)) as usize;
             if offset != 0 {
                 if offset < HEADER_LEN + 4 * (usize::from(id) + 1) {
-                    return Err(Error::Damaged(
-                        "an icon's record starts in its offset table",
-                    ));
+                    return Err(Error::Damaged("an icon's record starts in its offset table"));
                 }
                 table_end = table_end.min(offset);
                 let icon = read_record(bytes, offset).map_err(|source| Error::Icon {

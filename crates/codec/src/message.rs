@@ -163,10 +163,7 @@ impl<'a> Request<'a> {
     /// # Errors
     ///
     /// As [`split`] and [`from_content`](Self::from_content).
-    pub fn decode<K: Checksum>(
-        input: &'a [u8],
-        crc: Option<K>,
-    ) -> Result<(Self, &'a [u8]), DecodeError> {
+    pub fn decode<K: Checksum>(input: &'a [u8], crc: Option<K>) -> Result<(Self, &'a [u8]), DecodeError> {
         let (content, rest) = split(input, crc)?;
         Ok((Self::from_content(content)?, rest))
     }
@@ -197,11 +194,7 @@ impl<'a> Request<'a> {
     ///
     /// [`EncodeError::WriteOnly`] for a read of the curve buffer, and as
     /// [`FrameWriter::push`].
-    pub fn encode<'b, K: Checksum>(
-        &self,
-        buf: &'b mut [u8],
-        crc: Option<K>,
-    ) -> Result<&'b [u8], EncodeError> {
+    pub fn encode<'b, K: Checksum>(&self, buf: &'b mut [u8], crc: Option<K>) -> Result<&'b [u8], EncodeError> {
         match *self {
             Request::Write { addr, data } => {
                 let mut writer = Self::begin_write(buf, addr, crc)?;
@@ -259,10 +252,7 @@ impl<'a> Response<'a> {
     /// # Errors
     ///
     /// As [`split`] and [`from_content`](Self::from_content).
-    pub fn decode<K: Checksum>(
-        input: &'a [u8],
-        crc: Option<K>,
-    ) -> Result<(Self, &'a [u8]), DecodeError> {
+    pub fn decode<K: Checksum>(input: &'a [u8], crc: Option<K>) -> Result<(Self, &'a [u8]), DecodeError> {
         let (content, rest) = split(input, crc)?;
         Ok((Self::from_content(content)?, rest))
     }
@@ -282,9 +272,7 @@ impl<'a> Response<'a> {
     pub fn from_content(content: &'a [u8]) -> Result<Self, DecodeError> {
         let (&command, rest) = content.split_first().ok_or(DecodeError::Truncated)?;
         if let Some(space) = Space::from_write_command(command) {
-            let (ack, _) = rest
-                .split_first_chunk::<2>()
-                .ok_or(DecodeError::Truncated)?;
+            let (ack, _) = rest.split_first_chunk::<2>().ok_or(DecodeError::Truncated)?;
             return if ack == b"OK" {
                 Ok(Response::Ack(space))
             } else {
@@ -302,11 +290,7 @@ impl<'a> Response<'a> {
     ///
     /// [`EncodeError::WriteOnly`] for data from the curve buffer, and as
     /// [`FrameWriter::push`].
-    pub fn encode<'b, K: Checksum>(
-        &self,
-        buf: &'b mut [u8],
-        crc: Option<K>,
-    ) -> Result<&'b [u8], EncodeError> {
+    pub fn encode<'b, K: Checksum>(&self, buf: &'b mut [u8], crc: Option<K>) -> Result<&'b [u8], EncodeError> {
         match *self {
             Response::Ack(space) => {
                 let mut writer = FrameWriter::new(buf, crc)?;

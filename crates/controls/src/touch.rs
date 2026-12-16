@@ -267,11 +267,7 @@ pub enum Keyboard {
     OnPage,
     /// While input is active, `area` of `page` is drawn at `position`, and
     /// the basic touch keys of `page` inside `area` work there.
-    Page {
-        page: u16,
-        area: Area,
-        position: Point,
-    },
+    Page { page: u16, area: Area, position: Point },
 }
 
 impl Touch {
@@ -331,9 +327,7 @@ impl Touch {
             UPLOAD | NO_UPLOAD => {
                 let known = match (r[CODE_AT + 1], r.len()) {
                     (KEY_CODE, KEY_CODE_LEN) => KeyCode::decode(r).map(TouchAction::KeyCode),
-                    (DATA_INPUT, DATA_INPUT_LEN) => {
-                        DataInput::decode(r).map(TouchAction::DataInput)
-                    }
+                    (DATA_INPUT, DATA_INPUT_LEN) => DataInput::decode(r).map(TouchAction::DataInput),
                     _ => None,
                 };
                 known.unwrap_or_else(|| TouchAction::Unknown(r[CODE_AT..].to_vec()))
@@ -417,11 +411,7 @@ impl DataInput {
                 r[33] = KEYBOARD_ON_PAGE;
                 put_u16(r, 34, NO_KEYBOARD_PAGE);
             }
-            Keyboard::Page {
-                page,
-                area,
-                position,
-            } => {
+            Keyboard::Page { page, area, position } => {
                 r[33] = KEYBOARD_PAGE;
                 put_u16(r, 34, page);
                 area.write(r, 36);

@@ -129,29 +129,19 @@ mod device {
                         player.set_volume(master);
                     }
                 }
-                Command::Play(Sound::Clip {
-                    volume, samples, ..
-                }) => {
+                Command::Play(Sound::Clip { volume, samples, .. }) => {
                     let own = f32::from(volume) / f32::from(FULL_VOLUME);
-                    let data: Vec<f32> =
-                        samples.0.iter().map(|&s| f32::from(s) / 32768.0).collect();
+                    let data: Vec<f32> = samples.0.iter().map(|&s| f32::from(s) / 32768.0).collect();
                     let player = Player::connect_new(device.mixer());
                     player.set_volume(own * master);
                     player.append(SamplesBuffer::new(mono(), rate(CLIP_RATE), data));
                     music = Some((player, own));
                 }
-                Command::Play(Sound::Beep {
-                    length,
-                    buzzer: config,
-                }) => {
+                Command::Play(Sound::Beep { length, buzzer: config }) => {
                     let (hz, duty) = buzzer_tone(&config);
                     let player = Player::connect_new(device.mixer());
                     player.set_volume(master);
-                    player.append(SamplesBuffer::new(
-                        mono(),
-                        rate(BEEP_RATE),
-                        square(hz, duty, length),
-                    ));
+                    player.append(SamplesBuffer::new(mono(), rate(BEEP_RATE), square(hz, duty, length)));
                     buzzer = Some(player);
                 }
             }

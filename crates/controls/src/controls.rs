@@ -205,8 +205,5 @@ impl Controls {
 }
 
 fn assert_page_id(id: u16) {
-    assert!(
-        id < MAX_PAGES,
-        "page {id}: page IDs must be below {MAX_PAGES}"
-    );
+    assert!(id < MAX_PAGES, "page {id}: page IDs must be below {MAX_PAGES}");
 }

@@ -44,10 +44,7 @@ pub(crate) fn run(args: SimArgs) -> Result<(), String> {
     let (notices, from_links) = channel();
     let mut log = Log::new(start, sim.monitor(), from_links, crc);
     let folder = source.folder();
-    log.push(
-        LogKind::Event,
-        format!("running {} at {screen}", folder.display()),
-    );
+    log.push(LogKind::Event, format!("running {} at {screen}", folder.display()));
     log.push_events(power_on);
 
     // The window, once there is one, shows what the links tell the log.
@@ -68,17 +65,13 @@ pub(crate) fn run(args: SimArgs) -> Result<(), String> {
     }
     #[cfg(feature = "serial")]
     if let Some(port) = &args.serial {
-        let name = bridge
-            .serial(port, baud)
-            .map_err(|e| format!("--serial {port}: {e}"))?;
+        let name = bridge.serial(port, baud).map_err(|e| format!("--serial {port}: {e}"))?;
         links.push(name.to_owned());
     }
     for name in &links {
         log.push(LogKind::Event, format!("link: {name}"));
     }
-    bridge
-        .start()
-        .map_err(|e| format!("no thread for the links: {e}"))?;
+    bridge.start().map_err(|e| format!("no thread for the links: {e}"))?;
 
     let title = format!("{} - degus sim", source.root.display());
     let options = eframe::NativeOptions {
@@ -117,13 +110,7 @@ struct App {
 }
 
 impl App {
-    fn new(
-        cc: &eframe::CreationContext<'_>,
-        sim: SimThread,
-        source: Source,
-        log: Log,
-        links: Vec<String>,
-    ) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, sim: SimThread, source: Source, log: Log, links: Vec<String>) -> Self {
         let mut app = Self {
             sim,
             source,
@@ -154,10 +141,7 @@ impl App {
             for item in watches.split(',') {
                 let watch = item.split_once(':').and_then(|(vp, kind)| {
                     let vp = vp.strip_prefix("0x")?;
-                    Some((
-                        u16::from_str_radix(vp, 16).ok()?,
-                        WatchKind::from_name(kind)?,
-                    ))
+                    Some((u16::from_str_radix(vp, 16).ok()?, WatchKind::from_name(kind)?))
                 });
                 if let Some((vp, kind)) = watch {
                     self.watches.add(vp, kind);
@@ -196,9 +180,7 @@ impl App {
                 self.pages.reloaded();
                 self.log.push(LogKind::Event, "reloaded");
             }
-            Err(error) => self
-                .log
-                .push(LogKind::Error, format!("not reloaded: {error}")),
+            Err(error) => self.log.push(LogKind::Error, format!("not reloaded: {error}")),
         }
     }
 
@@ -214,12 +196,8 @@ impl App {
             .map_err(|e| e.to_string())
             .and_then(|()| image.save(&path).map_err(|e| e.to_string()));
         match saved {
-            Ok(()) => self
-                .log
-                .push(LogKind::Event, format!("saved {}", path.display())),
-            Err(error) => self
-                .log
-                .push(LogKind::Error, format!("{}: {error}", path.display())),
+            Ok(()) => self.log.push(LogKind::Event, format!("saved {}", path.display())),
+            Err(error) => self.log.push(LogKind::Error, format!("{}: {error}", path.display())),
         }
     }
 
@@ -248,14 +226,8 @@ impl App {
             ui.separator();
             ui.label(format!("backlight {brightness}%"));
             ui.separator();
-            if ui
-                .button("reset")
-                .on_hover_text("Writes 55AA 5AA5 to 0x0004")
-                .clicked()
-            {
-                let _ = self
-                    .sim
-                    .update(|sim| sim.write_vp(SYSTEM_RESET, &[0x55AA, 0x5AA5]));
+            if ui.button("reset").on_hover_text("Writes 55AA 5AA5 to 0x0004").clicked() {
+                let _ = self.sim.update(|sim| sim.write_vp(SYSTEM_RESET, &[0x55AA, 0x5AA5]));
             }
             if ui
                 .button("reload")
@@ -292,9 +264,7 @@ impl App {
             }
         };
         if let Some(at) = shown.inner {
-            shown
-                .response
-                .on_hover_text_at_pointer(format!("({}, {})", at.x, at.y));
+            shown.response.on_hover_text_at_pointer(format!("({}, {})", at.x, at.y));
         }
     }
 }

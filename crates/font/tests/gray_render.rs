@@ -3,12 +3,12 @@
 #[path = "../../glyph/tests/support/ttf.rs"]
 mod ttf;
 
-use degus_font::glyph::Face;
 use std::assert_matches;
 
+use degus_font::glyph::Face;
 use degus_font::{
-    Depth, Error, GrayChar, GrayEncoding, GrayFont, GrayGlyph, GrayOptions, MultiSizeGrayFont,
-    MultiSizeGrayOptions, Placement,
+    Depth, Error, GrayChar, GrayEncoding, GrayFont, GrayGlyph, GrayOptions, MultiSizeGrayFont, MultiSizeGrayOptions,
+    Placement,
 };
 use ttf::{TestFont, glyph, rect};
 
@@ -63,18 +63,9 @@ fn gray_glyphs_are_moved_to_their_ink_and_share_a_baseline() {
     assert_eq!(font.encoding(), GrayEncoding::Unicode);
     assert_eq!(font.depth, Depth::Four);
     let size = (6, 20);
-    assert_eq!(
-        font.glyph(u16::from(b'0')),
-        Some(&gray_block(6, size, (0, 6), (2, 16)))
-    );
-    assert_eq!(
-        font.glyph(u16::from(b'g')),
-        Some(&gray_block(6, size, (0, 6), (6, 20)))
-    );
-    assert_eq!(
-        font.glyph(u16::from(b'|')),
-        Some(&gray_block(4, size, (0, 4), (0, 20)))
-    );
+    assert_eq!(font.glyph(u16::from(b'0')), Some(&gray_block(6, size, (0, 6), (2, 16))));
+    assert_eq!(font.glyph(u16::from(b'g')), Some(&gray_block(6, size, (0, 6), (6, 20))));
+    assert_eq!(font.glyph(u16::from(b'|')), Some(&gray_block(4, size, (0, 4), (0, 20))));
     // The space is as wide as the font's, the others as the glyphs. Control
     // characters other than these are left out.
     assert_eq!(font.get(0x20), Some(&GrayChar::Space { width: 10 }));
@@ -221,10 +212,7 @@ fn ascii_gray_fonts_hold_the_unicode_glyphs_under_one_byte_codes() {
     let ascii = render("0g", GrayEncoding::Ascii).unwrap();
     let unicode = gray("0g", 20.0);
     assert_eq!(ascii.encoding(), GrayEncoding::Ascii);
-    assert_eq!(
-        (ascii.width(), ascii.height()),
-        (unicode.width(), unicode.height())
-    );
+    assert_eq!((ascii.width(), ascii.height()), (unicode.width(), unicode.height()));
     assert!(ascii.chars().eq(unicode.chars()));
 
     assert_matches!(
@@ -257,18 +245,9 @@ fn gray_fonts_0_have_cells_of_the_size_by_twice_the_size() {
     assert_eq!(ten.encoding(), GrayEncoding::Ascii);
     assert_eq!(ten.depth, Depth::Four);
     let cell = (10, 20);
-    assert_eq!(
-        ten.glyph(u16::from(b'0')),
-        Some(&gray_block(10, cell, (2, 8), (2, 16)))
-    );
-    assert_eq!(
-        ten.glyph(u16::from(b'g')),
-        Some(&gray_block(10, cell, (2, 8), (6, 20)))
-    );
-    assert_eq!(
-        ten.glyph(u16::from(b'|')),
-        Some(&gray_block(10, cell, (3, 7), (0, 20)))
-    );
+    assert_eq!(ten.glyph(u16::from(b'0')), Some(&gray_block(10, cell, (2, 8), (2, 16))));
+    assert_eq!(ten.glyph(u16::from(b'g')), Some(&gray_block(10, cell, (2, 8), (6, 20))));
+    assert_eq!(ten.glyph(u16::from(b'|')), Some(&gray_block(10, cell, (3, 7), (0, 20))));
     // The space, carriage return and line feed a cell wide. Control
     // characters and what the face lacks are left out.
     assert_eq!(ten.get(0x20), Some(&GrayChar::Space { width: 10 }));
@@ -280,14 +259,8 @@ fn gray_fonts_0_have_cells_of_the_size_by_twice_the_size() {
 
     // Cells stay at most 255 high.
     let font = multi_size(&face(), &[4, 127, 128, 255]);
-    let sizes: Vec<(u8, u8, u8)> = font
-        .sizes()
-        .map(|(size, f)| (size, f.width(), f.height()))
-        .collect();
-    assert_eq!(
-        sizes,
-        [(4, 4, 8), (127, 127, 254), (128, 128, 255), (255, 255, 255)]
-    );
+    let sizes: Vec<(u8, u8, u8)> = font.sizes().map(|(size, f)| (size, f.width(), f.height())).collect();
+    assert_eq!(sizes, [(4, 4, 8), (127, 127, 254), (128, 128, 255), (255, 255, 255)]);
 }
 
 #[test]
@@ -367,14 +340,8 @@ fn proportional_multi_size_gray_glyphs_take_their_advance() {
     let ten = font.size(10).unwrap();
     let cell = (10, 20);
     assert_eq!((ten.width(), ten.height()), cell);
-    assert_eq!(
-        ten.glyph(u16::from(b'0')),
-        Some(&gray_block(10, cell, (2, 8), (2, 16)))
-    );
-    assert_eq!(
-        ten.glyph(u16::from(b'.')),
-        Some(&gray_block(5, cell, (1, 4), (13, 16)))
-    );
+    assert_eq!(ten.glyph(u16::from(b'0')), Some(&gray_block(10, cell, (2, 8), (2, 16))));
+    assert_eq!(ten.glyph(u16::from(b'.')), Some(&gray_block(5, cell, (1, 4), (13, 16))));
     assert_eq!(
         ten.glyph(u16::from(b'W')),
         Some(&gray_block(10, cell, (0, 10), (2, 16)))
@@ -385,8 +352,7 @@ fn proportional_multi_size_gray_glyphs_take_their_advance() {
 
 #[test]
 fn drawn_gray_fonts_0_read_back_as_written() {
-    let font =
-        MultiSizeGrayFont::render(&face(), [8, 11, 64], &MultiSizeGrayOptions::default()).unwrap();
+    let font = MultiSizeGrayFont::render(&face(), [8, 11, 64], &MultiSizeGrayOptions::default()).unwrap();
     let read = MultiSizeGrayFont::from_bytes(&font.to_bytes(0).unwrap()).unwrap();
     assert_eq!(read, font);
     assert_matches!(

@@ -52,9 +52,7 @@ pub enum Sound {
 impl fmt::Display for Sound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Sound::Clip {
-                wae, id, volume, ..
-            } => {
+            Sound::Clip { wae, id, volume, .. } => {
                 let percent = u32::from(*volume) * 100 / u32::from(FULL_VOLUME);
                 write!(f, "clip {id} of {wae}.wae at {percent}%")
             }

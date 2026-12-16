@@ -94,19 +94,13 @@ impl GrayFont {
     /// Fails on a character past U+FFFF, which a gray font's 16-bit codes
     /// cannot hold, or past U+00FF in ASCII, on an encoding other than
     /// Unicode and ASCII, and on a glyph size over 255 × 255.
-    pub fn render(
-        face: &Face,
-        chars: impl IntoIterator<Item = char>,
-        options: &GrayOptions,
-    ) -> Result<Self> {
+    pub fn render(face: &Face, chars: impl IntoIterator<Item = char>, options: &GrayOptions) -> Result<Self> {
         let hinting = if options.hinting {
             Hinting::Smooth
         } else {
             Hinting::None
         };
-        let scaler = face
-            .scaler(options.size, hinting)
-            .map_err(Error::GrayRender)?;
+        let scaler = face.scaler(options.size, hinting).map_err(Error::GrayRender)?;
         let line = face.metrics(options.size);
         // Metrics come in fixed point: ignore excess below 1/64 px when
         // rounding the line up.
@@ -121,10 +115,7 @@ impl GrayFont {
             other => return Err(Error::GrayRenderEncoding(other)),
         };
 
-        let mut chars: Vec<char> = chars
-            .into_iter()
-            .filter(|&c| c != ' ' && !c.is_control())
-            .collect();
+        let mut chars: Vec<char> = chars.into_iter().filter(|&c| c != ' ' && !c.is_control()).collect();
         chars.sort_unstable();
         chars.dedup();
         if let Some(&ch) = chars.last()
@@ -256,11 +247,7 @@ impl MultiSizeGrayFont {
     /// then take cells as tabular figures do.
     ///
     /// Fails on a size outside 4 to 255.
-    pub fn render(
-        face: &Face,
-        sizes: impl IntoIterator<Item = u8>,
-        options: &MultiSizeGrayOptions,
-    ) -> Result<Self> {
+    pub fn render(face: &Face, sizes: impl IntoIterator<Item = u8>, options: &MultiSizeGrayOptions) -> Result<Self> {
         let hinting = if options.hinting {
             Hinting::Smooth
         } else {

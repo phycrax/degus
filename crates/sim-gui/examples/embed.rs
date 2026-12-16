@@ -66,28 +66,20 @@ struct App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::Panel::right("app")
-            .default_size(240.0)
-            .show(ui, |ui| {
-                ui.heading("The app's panel");
-                let space = ui.input(|i| i.key_down(Key::Space));
-                let (text, color) = match space {
-                    true => ("Space held", Color32::from_rgb(90, 200, 120)),
-                    false => ("Space up", ui.visuals().weak_text_color()),
-                };
-                ui.label(RichText::new(text).size(24.0).color(color));
-                ui.label(format!(
-                    "The host wrote {}.",
-                    self.counter.load(Ordering::Relaxed)
-                ));
-                let pressed = self.sim.lock().is_pressed();
-                ui.label(format!(
-                    "The screen is {}touched.",
-                    if pressed { "" } else { "not " }
-                ));
-                ui.separator();
-                ui.label("Hold Space and touch the button on the screen.");
-            });
+        egui::Panel::right("app").default_size(240.0).show(ui, |ui| {
+            ui.heading("The app's panel");
+            let space = ui.input(|i| i.key_down(Key::Space));
+            let (text, color) = match space {
+                true => ("Space held", Color32::from_rgb(90, 200, 120)),
+                false => ("Space up", ui.visuals().weak_text_color()),
+            };
+            ui.label(RichText::new(text).size(24.0).color(color));
+            ui.label(format!("The host wrote {}.", self.counter.load(Ordering::Relaxed)));
+            let pressed = self.sim.lock().is_pressed();
+            ui.label(format!("The screen is {}touched.", if pressed { "" } else { "not " }));
+            ui.separator();
+            ui.label("Hold Space and touch the button on the screen.");
+        });
         egui::CentralPanel::default().show(ui, |ui| {
             self.screen.show(ui, &self.sim, Zoom::Fit);
         });
@@ -159,10 +151,7 @@ fn panel() -> DwinSet {
     };
     set.icls.insert(
         32,
-        icl(&[
-            (0, page(Rgb([90, 100, 130]))),
-            (1, page(Rgb([240, 180, 40]))),
-        ]),
+        icl(&[(0, page(Rgb([90, 100, 130]))), (1, page(Rgb([240, 180, 40])))]),
     );
     set.fonts.insert(0, digits(32).into());
 
@@ -188,10 +177,7 @@ fn panel() -> DwinSet {
 fn icl(icons: &[(u16, RgbImage)]) -> Icl {
     let mut builder = IclBuilder::new(IclOptions::default());
     for (id, image) in icons {
-        builder.insert(
-            *id,
-            IconSource::Image(DynamicImage::ImageRgb8(image.clone())),
-        );
+        builder.insert(*id, IconSource::Image(DynamicImage::ImageRgb8(image.clone())));
     }
     builder.build().expect("the icons fit")
 }
@@ -207,8 +193,7 @@ fn digits(width: u8) -> MultiSizeBitmapFont {
     for (digit, segments) in (b'0'..).zip(DIGITS) {
         let glyph = BitmapGlyph::from_fn(w, h, |x, y| {
             let lit = |segment: u8| segments & 1 << segment != 0;
-            let row =
-                |top: u16| (top..top + thick).contains(&y) && (margin..w - margin).contains(&x);
+            let row = |top: u16| (top..top + thick).contains(&y) && (margin..w - margin).contains(&x);
             let left = (margin..margin + thick).contains(&x);
             let right = (w - margin - thick..w - margin).contains(&x);
             let upper = (margin..=h / 2).contains(&y);
@@ -221,8 +206,7 @@ fn digits(width: u8) -> MultiSizeBitmapFont {
                 || (lit(5) && left && upper)
                 || (lit(6) && row(h / 2 - thick / 2))
         });
-        font.set(width, digit, glyph)
-            .expect("the glyph has the width's size");
+        font.set(width, digit, glyph).expect("the glyph has the width's size");
     }
     font
 }

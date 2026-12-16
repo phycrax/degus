@@ -125,10 +125,7 @@ fn frame_size(frame: &Segment, data: &[u8]) -> Result<(u16, u16), JpegError> {
     if !matches!(luma, 0x11 | 0x22) || *cb != 0x11 || *cr != 0x11 {
         return Err(JpegError::Sampling);
     }
-    let (width, height) = (
-        u16::from_be_bytes([*w0, *w1]),
-        u16::from_be_bytes([*h0, *h1]),
-    );
+    let (width, height) = (u16::from_be_bytes([*w0, *w1]), u16::from_be_bytes([*h0, *h1]));
     if width == 0 || height == 0 {
         return Err(JpegError::ZeroSize);
     }
@@ -162,9 +159,7 @@ fn scan_end(data: &[u8], sos: &Segment) -> Result<usize, JpegError> {
 /// segments are dropped; `limit` applies to the result before padding.
 pub(crate) fn prepare(jpeg: &[u8], limit: usize) -> Result<PreparedJpeg, Error> {
     let segments = header_segments(jpeg)?;
-    let (sos, tables) = segments
-        .split_last()
-        .expect("header_segments ends with SOS");
+    let (sos, tables) = segments.split_last().expect("header_segments ends with SOS");
     let mut size = None;
     for segment in tables {
         if is_frame(segment.marker) {
@@ -253,8 +248,9 @@ fn renumber_components(data: &mut [u8], sof: usize, sos: usize) -> Result<(), Jp
 mod tests {
     use std::assert_matches;
 
-    use super::*;
     use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
+
+    use super::*;
 
     fn encode(
         width: u16,
@@ -269,9 +265,7 @@ mod tests {
         let mut encoder = Encoder::new(&mut out, 80);
         encoder.set_sampling_factor(sampling);
         setup(&mut encoder);
-        encoder
-            .encode(&pixels, width, height, ColorType::Rgb)
-            .unwrap();
+        encoder.encode(&pixels, width, height, ColorType::Rgb).unwrap();
         out
     }
 
@@ -295,10 +289,7 @@ mod tests {
                     .array_windows()
                     .rposition(|&w| w == [0xFF, SOS])
                     .unwrap();
-                assert_eq!(
-                    sos + 2 + usize::from(read_u16(&p.data, sos + 2).unwrap()),
-                    header_len
-                );
+                assert_eq!(sos + 2 + usize::from(read_u16(&p.data, sos + 2).unwrap()), header_len);
             }
         }
     }
@@ -327,10 +318,7 @@ mod tests {
     #[test]
     fn rejects_scan_with_unknown_component() {
         let mut jpeg = baseline(8, 8, SamplingFactor::F_1_1);
-        let sos = jpeg
-            .array_windows()
-            .position(|&w| w == [0xFF, SOS])
-            .unwrap();
+        let sos = jpeg.array_windows().position(|&w| w == [0xFF, SOS]).unwrap();
         jpeg[sos + 5] = 9;
         assert_matches!(
             prepare(&jpeg, usize::MAX),
@@ -366,13 +354,9 @@ mod tests {
             err(encode(16, 16, SamplingFactor::F_2_2, |e| e.set_progressive(true))),
             JpegError::UnsupportedFrame(2)
         );
+        assert_eq!(err(baseline(16, 16, SamplingFactor::F_2_1)), JpegError::Sampling);
         assert_eq!(
-            err(baseline(16, 16, SamplingFactor::F_2_1)),
-            JpegError::Sampling
-        );
-        assert_eq!(
-            err(encode(16, 16, SamplingFactor::F_2_2, |e| e
-                .set_optimized_huffman_tables(true))),
+            err(encode(16, 16, SamplingFactor::F_2_2, |e| e.set_optimized_huffman_tables(true))),
             JpegError::MultiScan
         );
         assert_eq!(err(b"\x89PNG".to_vec()), JpegError::NotJpeg);

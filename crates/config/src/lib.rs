@@ -26,7 +26,5 @@
 mod config;
 mod error;
 
-pub use config::{
-    Audio, BAUD_CLOCK, Buzzer, ClockOut, Config, FILE_LEN, Lcd, NandSize, Rotation, TouchPanel,
-};
+pub use config::{Audio, BAUD_CLOCK, Buzzer, ClockOut, Config, FILE_LEN, Lcd, NandSize, Rotation, TouchPanel};
 pub use error::{Error, Result};

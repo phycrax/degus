@@ -12,9 +12,8 @@ use crate::check::Diagnostic;
 use crate::download_check;
 use crate::error::{Error, Result, io_error};
 use crate::file::{
-    CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, font_name, font_size, gray_font_name,
-    has_font_ending, icl_name, is_lib, multi_size_bitmap_font_name, multi_size_gray_font_name,
-    number, wae_name,
+    CONFIG_FILE, DISPLAY_FILE, File, Role, TOUCH_FILE, font_name, font_size, gray_font_name, has_font_ending, icl_name,
+    is_lib, multi_size_bitmap_font_name, multi_size_gray_font_name, number, wae_name,
 };
 
 /// The folder the display downloads from the root of its SD card.
@@ -251,13 +250,10 @@ impl DwinSet {
             if !entry.file_type().map_err(io_error(&path))?.is_file() {
                 continue;
             }
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|name| Error::FileName {
-                    name: name.to_string_lossy().into_owned(),
-                    reason: "it is not UTF-8",
-                })?;
+            let name = entry.file_name().into_string().map_err(|name| Error::FileName {
+                name: name.to_string_lossy().into_owned(),
+                reason: "it is not UTF-8",
+            })?;
             let bytes = std::fs::read(&path).map_err(io_error(&path))?;
             files.push(File::new(name, bytes));
         }
@@ -295,10 +291,7 @@ impl DwinSet {
     /// Names are matched ignoring case. Fails on two files with the same
     /// role, and on a file that does not read.
     pub fn from_files(files: impl IntoIterator<Item = File>, device: Device) -> Result<Self> {
-        let mut files: Vec<(Role, File)> = files
-            .into_iter()
-            .map(|file| (Role::of(&file.name), file))
-            .collect();
+        let mut files: Vec<(Role, File)> = files.into_iter().map(|file| (Role::of(&file.name), file)).collect();
         files.sort_by(|(_, a), (_, b)| a.name.cmp(&b.name));
         // The name of the file with each role.
         let mut roles: BTreeMap<Role, &str> = BTreeMap::new();
@@ -337,17 +330,11 @@ impl DwinSet {
                 Role::Touch => touch = Some(file.bytes),
                 Role::Display => display = Some(file.bytes),
                 Role::Icl(number) => {
-                    let icl = Icl::from_bytes(&file.bytes).map_err(|source| Error::Icl {
-                        file: number,
-                        source,
-                    })?;
+                    let icl = Icl::from_bytes(&file.bytes).map_err(|source| Error::Icl { file: number, source })?;
                     set.icls.insert(number, icl);
                 }
                 Role::Wae(number) => {
-                    let wae = Wae::from_bytes(&file.bytes).map_err(|source| Error::Wae {
-                        file: number,
-                        source,
-                    })?;
+                    let wae = Wae::from_bytes(&file.bytes).map_err(|source| Error::Wae { file: number, source })?;
                     set.waes.insert(number, wae);
                 }
                 Role::Font0 | Role::Font(_) | Role::Other => {
@@ -384,15 +371,11 @@ impl DwinSet {
             files.push(File::new(font.file_name(file), font.to_bytes(file)?));
         }
         for (&file, icl) in &self.icls {
-            let bytes = icl
-                .to_bytes(file)
-                .map_err(|source| Error::Icl { file, source })?;
+            let bytes = icl.to_bytes(file).map_err(|source| Error::Icl { file, source })?;
             files.push(File::new(icl_name(file), bytes));
         }
         for (&file, wae) in &self.waes {
-            let bytes = wae
-                .to_bytes()
-                .map_err(|source| Error::Wae { file, source })?;
+            let bytes = wae.to_bytes().map_err(|source| Error::Wae { file, source })?;
             files.push(File::new(wae_name(file), bytes));
         }
         for (name, bytes) in &self.files {
@@ -406,19 +389,10 @@ impl DwinSet {
         if let Some((name, problem)) = problems.into_iter().next() {
             return Err(match problem {
                 LayoutProblem::Name(reason) => Error::FileName { name, reason },
-                LayoutProblem::SameName(first) => Error::Duplicate {
-                    first,
-                    second: name,
-                },
-                LayoutProblem::Overlap(first) => Error::FlashOverlap {
-                    first,
-                    second: name,
-                },
+                LayoutProblem::SameName(first) => Error::Duplicate { first, second: name },
+                LayoutProblem::Overlap(first) => Error::FlashOverlap { first, second: name },
                 LayoutProblem::PastFlash { flash_mb, .. } => Error::PastFlash { name, flash_mb },
-                LayoutProblem::DatabaseOverlap(first) => Error::DatabaseOverlap {
-                    first,
-                    second: name,
-                },
+                LayoutProblem::DatabaseOverlap(first) => Error::DatabaseOverlap { first, second: name },
                 LayoutProblem::PastDatabase { .. } => Error::PastDatabase { name },
             });
         }
@@ -462,14 +436,12 @@ fn read_font(role: Role, file: &File, padded: bool) -> Result<Option<Font>> {
         source,
     };
     Ok(match role {
-        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, MultiSizeGrayFont::VERSION) => {
-            Some(Font::MultiSizeGray(
-                MultiSizeGrayFont::from_bytes(&file.bytes).map_err(gray_error)?,
-            ))
-        }
-        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GrayFont::VERSION) => Some(
-            Font::Gray(GrayFont::from_bytes(&file.bytes).map_err(gray_error)?),
+        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, MultiSizeGrayFont::VERSION) => Some(
+            Font::MultiSizeGray(MultiSizeGrayFont::from_bytes(&file.bytes).map_err(gray_error)?),
         ),
+        Role::Font0 | Role::Font(_) | Role::Other if is_gray(file, GrayFont::VERSION) => {
+            Some(Font::Gray(GrayFont::from_bytes(&file.bytes).map_err(gray_error)?))
+        }
         Role::Font0 if is_multi_size_bitmap(&file.bytes, padded) => Some(Font::MultiSizeBitmap(
             MultiSizeBitmapFont::from_bytes(&file.bytes[..MultiSizeBitmapFont::LEN])
                 .expect("a multi-size bitmap font's length reads"),
@@ -481,11 +453,10 @@ fn read_font(role: Role, file: &File, padded: bool) -> Result<Option<Font>> {
                 let glyph_len = BitmapFont::new(width, height, 0).glyph_len();
                 bytes = download_check::strip_padding(bytes, glyph_len);
             }
-            let font =
-                BitmapFont::from_bytes(width, height, bytes).map_err(|source| Error::Font {
-                    name: file.name.clone(),
-                    source,
-                })?;
+            let font = BitmapFont::from_bytes(width, height, bytes).map_err(|source| Error::Font {
+                name: file.name.clone(),
+                source,
+            })?;
             Some(Font::Bitmap(font))
         }
         _ => None,

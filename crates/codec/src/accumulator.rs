@@ -139,8 +139,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>, K: Checksum> Accumulator<B, K> {
                 } else {
                     self.state = State::Idle;
                     let content = &self.buf.as_ref()[..self.idx];
-                    return check_crc(content, self.crc.as_mut())
-                        .map(|content| Some(content.len()));
+                    return check_crc(content, self.crc.as_mut()).map(|content| Some(content.len()));
                 }
             }
         }

@@ -28,9 +28,7 @@ pub(crate) fn decode(bytes: Vec<u8>, downmix: Downmix) -> Result<Decoded> {
         FormatOptions::default(),
         MetadataOptions::default(),
     )?;
-    let track = format
-        .first_track(TrackType::Audio)
-        .ok_or(Error::NoAudioTrack)?;
+    let track = format.first_track(TrackType::Audio).ok_or(Error::NoAudioTrack)?;
     let track_id = track.id;
     let params = track
         .codec_params
@@ -38,8 +36,7 @@ pub(crate) fn decode(bytes: Vec<u8>, downmix: Downmix) -> Result<Decoded> {
         .and_then(|params| params.audio())
         .ok_or(Error::NoAudioTrack)?
         .clone();
-    let mut decoder = symphonia::default::get_codecs()
-        .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
+    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
     let mut rate = params.sample_rate;
     let mut samples = Vec::new();
@@ -62,9 +59,7 @@ pub(crate) fn decode(bytes: Vec<u8>, downmix: Downmix) -> Result<Decoded> {
         let frames = interleaved.chunks_exact(channels);
         match downmix {
             Downmix::Left => samples.extend(frames.map(|frame| frame[0])),
-            Downmix::Average => {
-                samples.extend(frames.map(|frame| frame.iter().sum::<f32>() / channels as f32))
-            }
+            Downmix::Average => samples.extend(frames.map(|frame| frame.iter().sum::<f32>() / channels as f32)),
         }
     }
     let rate = rate.ok_or(Error::UnknownSampleRate)?;
@@ -78,8 +73,8 @@ pub(crate) fn resample(samples: Vec<f32>, from: u32, to: u32) -> Result<Vec<f32>
         return Ok(samples);
     }
     let resample_err = |e: &dyn std::fmt::Display| Error::Resample(e.to_string());
-    let mut resampler = Fft::<f32>::new(from as usize, to as usize, 1024, 1, FixedSync::Both)
-        .map_err(|e| resample_err(&e))?;
+    let mut resampler =
+        Fft::<f32>::new(from as usize, to as usize, 1024, 1, FixedSync::Both).map_err(|e| resample_err(&e))?;
     let input = InterleavedSlice::new(&samples, 1, samples.len()).map_err(|e| resample_err(&e))?;
     let output = resampler
         .process_all(&input, samples.len(), None)
@@ -108,11 +103,7 @@ pub(crate) fn mix_to_i16(samples: &[f32], rate: u32) -> Vec<i16> {
         } else {
             sample
         };
-        out.push(
-            (sample * 32768.0)
-                .round_ties_even()
-                .clamp(-32768.0, 32767.0) as i16,
-        );
+        out.push((sample * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16);
     }
     out.push(0);
     out

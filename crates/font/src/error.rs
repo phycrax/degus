@@ -55,9 +55,7 @@ pub enum Error {
     GrayEntry { code: u16, kind: u8 },
     #[error("a gray font in {encoding:?} has no code {code:#06X}")]
     GrayCode { code: u16, encoding: GrayEncoding },
-    #[error(
-        "gray font code {code:#06X}: its glyph is {got_width}x{got_height}, not the font's {width}x{height}"
-    )]
+    #[error("gray font code {code:#06X}: its glyph is {got_width}x{got_height}, not the font's {width}x{height}")]
     GrayGlyphSize {
         code: u16,
         width: u8,
@@ -69,9 +67,7 @@ pub enum Error {
     GrayTooLarge,
     #[error("multi-size gray font version {0} is not supported, only 2")]
     MultiSizeGrayVersion(u8),
-    #[error(
-        "multi-size gray font depth {0} is not supported: panels draw them in 16 levels, depth 0"
-    )]
+    #[error("multi-size gray font depth {0} is not supported: panels draw them in 16 levels, depth 0")]
     MultiSizeGrayDepth(u8),
     #[error("a multi-size gray font has sizes 4 to 255, not {0}")]
     MultiSizeGraySize(u8),

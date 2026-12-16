@@ -27,11 +27,7 @@ fn glyphs_follow_each_other_from_code_0() {
     assert_eq!(bytes.len(), 70 * 12);
     for code in [0, 1, 48, 69] {
         let at = code as usize * 12;
-        assert_eq!(
-            &bytes[at..at + 12],
-            pattern(12, 6, code).as_bytes(),
-            "{code}"
-        );
+        assert_eq!(&bytes[at..at + 12], pattern(12, 6, code).as_bytes(), "{code}");
     }
 }
 
@@ -43,10 +39,7 @@ fn files_read_back_as_written() {
     assert_eq!(read.len(), 128);
     assert_eq!(read.glyph(48), Some(&pattern(16, 32, 48)));
     assert_eq!(read.glyph(128), None);
-    assert_eq!(
-        format!("{read:?}"),
-        "BitmapFont(16x32, 128 glyphs, 128 drawn)"
-    );
+    assert_eq!(format!("{read:?}"), "BitmapFont(16x32, 128 glyphs, 128 drawn)");
     assert_eq!(read.glyphs().nth(5), Some((5, &pattern(16, 32, 5))));
 
     // An empty file is an empty font.
@@ -72,18 +65,12 @@ fn bad_files_sizes_and_codes_are_errors() {
     );
     assert_matches!(
         BitmapFont::from_bytes(0, 32, &[0; 64]),
-        Err(Error::EmptyGlyphs {
-            width: 0,
-            height: 32
-        })
+        Err(Error::EmptyGlyphs { width: 0, height: 32 })
     );
     let mut font = BitmapFont::new(8, 16, 128);
     assert_matches!(
         font.set(128, BitmapGlyph::new(8, 16)),
-        Err(Error::Code {
-            code: 128,
-            len: 128
-        })
+        Err(Error::Code { code: 128, len: 128 })
     );
     assert_matches!(
         font.set(65, BitmapGlyph::new(8, 15)),

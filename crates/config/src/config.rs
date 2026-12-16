@@ -325,12 +325,7 @@ impl Config {
             b[LCD + 14] = lcd.tcon_sel;
         }
         if let Some(panel) = &self.touch_panel {
-            b[TOUCH_PANEL..TOUCH_PANEL + 4].copy_from_slice(&[
-                ON,
-                panel.mode,
-                panel.sense,
-                panel.freq,
-            ]);
+            b[TOUCH_PANEL..TOUCH_PANEL + 4].copy_from_slice(&[ON, panel.mode, panel.sense, panel.freq]);
         }
         if let Some(clock) = &self.clock_out {
             let enabled = if clock.enabled { ON } else { 0 };
@@ -380,11 +375,7 @@ impl Config {
         let byte_block = |at: usize| on(at).then_some(b[at + 1]);
         Ok(Config {
             crc: bit(FLAGS, 7),
-            audio: if bit(FLAGS, 6) {
-                Audio::Music
-            } else {
-                Audio::Buzzer
-            },
+            audio: if bit(FLAGS, 6) { Audio::Music } else { Audio::Buzzer },
             load_22: bit(FLAGS, 5),
             auto_upload: bit(FLAGS, 4),
             touch_sound: bit(FLAGS, 3),
@@ -448,9 +439,7 @@ impl Config {
             picture_replace_icl: byte_block(PICTURE_REPLACE),
             // DWIN's tools mark the block `5A 5A` rather than the guide's
             // `5A A5`.
-            sd_folder: (b[SD_FOLDER..SD_FOLDER + 2] == ON2
-                || b[SD_FOLDER..SD_FOLDER + 2] == [ON, ON])
-            .then(|| {
+            sd_folder: (b[SD_FOLDER..SD_FOLDER + 2] == ON2 || b[SD_FOLDER..SD_FOLDER + 2] == [ON, ON]).then(|| {
                 let len = usize::from(b[SD_FOLDER + 2]).min(MAX_SD_FOLDER);
                 String::from_utf8_lossy(&b[SD_FOLDER + 3..][..len]).into_owned()
             }),
@@ -524,12 +513,7 @@ fn range(field: &'static str, value: impl Into<i32>, min: i32, max: i32) -> Resu
     if (min..=max).contains(&value) {
         Ok(())
     } else {
-        Err(Error::Range {
-            field,
-            value,
-            min,
-            max,
-        })
+        Err(Error::Range { field, value, min, max })
     }
 }
 

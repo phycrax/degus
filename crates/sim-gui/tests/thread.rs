@@ -179,9 +179,7 @@ fn tells_the_window_when_there_is_something_new() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(calls.load(Ordering::SeqCst), before);
     sim.update(|sim| sim.show_page(1));
-    eventually("a call for the page", || {
-        calls.load(Ordering::SeqCst) > before
-    });
+    eventually("a call for the page", || calls.load(Ordering::SeqCst) > before);
 }
 
 #[test]

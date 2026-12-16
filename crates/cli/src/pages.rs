@@ -39,18 +39,16 @@ impl PageList {
         let mut show = None;
         ui.scope(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-            egui::ScrollArea::vertical()
-                .id_salt("pages")
-                .show(ui, |ui| {
-                    for (id, label) in &self.pages {
-                        let text = RichText::new(format!("{id:>5}  {label}")).monospace();
-                        // Without focus, so that Space and Enter don't pick it.
-                        let item = Button::selectable(*id == shown, text).sense(Sense::CLICK);
-                        if ui.add(item).clicked() {
-                            show = Some(*id);
-                        }
+            egui::ScrollArea::vertical().id_salt("pages").show(ui, |ui| {
+                for (id, label) in &self.pages {
+                    let text = RichText::new(format!("{id:>5}  {label}")).monospace();
+                    // Without focus, so that Space and Enter don't pick it.
+                    let item = Button::selectable(*id == shown, text).sense(Sense::CLICK);
+                    if ui.add(item).clicked() {
+                        show = Some(*id);
                     }
-                });
+                }
+            });
         });
         if let Some(page) = show {
             sim.update(|sim| sim.show_page(page));
@@ -67,20 +65,14 @@ fn pages(sim: &Sim) -> Vec<(u16, String)> {
         .controls
         .iter()
         .map(|(id, controls)| {
-            let label = format!(
-                "{} touch, {} display",
-                controls.touch.len(),
-                controls.display.len()
-            );
+            let label = format!("{} touch, {} display", controls.touch.len(), controls.display.len());
             (id, label)
         })
         .collect();
     if let Some(icl) = set.icls.get(&sim.background_icl()) {
         for (&id, icon) in &icl.icons {
             if (icon.width(), icon.height()) == (screen.w, screen.h) {
-                pages
-                    .entry(id)
-                    .or_insert_with(|| "background only".to_owned());
+                pages.entry(id).or_insert_with(|| "background only".to_owned());
             }
         }
     }

@@ -96,9 +96,7 @@ impl MultiSizeBitmapFont {
         if !Self::CODES.contains(&code) {
             return Err(Error::MultiSizeBitmapCode(code));
         }
-        let size = self
-            .size_mut(width)
-            .ok_or(Error::MultiSizeBitmapWidth(width))?;
+        let size = self.size_mut(width).ok_or(Error::MultiSizeBitmapWidth(width))?;
         size.set(code.into(), glyph)
     }
 

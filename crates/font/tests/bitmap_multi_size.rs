@@ -5,10 +5,7 @@ use degus_font::{BitmapGlyph, Error, MultiSizeBitmapFont};
 /// Where the spec puts the glyph of `code` at `width`.
 fn offset(width: u8, code: u8) -> usize {
     let cell = |w: usize| 2 * w * w.div_ceil(8);
-    (4..usize::from(width))
-        .map(|w| 128 * cell(w))
-        .sum::<usize>()
-        + usize::from(code) * cell(usize::from(width))
+    (4..usize::from(width)).map(|w| 128 * cell(w)).sum::<usize>() + usize::from(code) * cell(usize::from(width))
 }
 
 /// A glyph that differs for every width and code: a diagonal starting at a
@@ -69,10 +66,7 @@ fn each_width_is_a_bitmap_font_in_the_file() {
     let bytes = font.to_bytes();
     for width in [4, 9, 64] {
         let size = font.size(width).unwrap();
-        assert_eq!(
-            (size.width(), size.height()),
-            (width.into(), 2 * u16::from(width))
-        );
+        assert_eq!((size.width(), size.height()), (width.into(), 2 * u16::from(width)));
         assert_eq!(size.len(), 128);
         let at = offset(width, 0);
         assert_eq!(&bytes[at..at + 128 * size.glyph_len()], size.to_bytes());
@@ -99,10 +93,7 @@ fn files_read_back_as_written() {
     assert_eq!(read, font);
     assert_eq!(read.to_bytes(), bytes);
     assert_eq!(read.glyph(12, 103), Some(&pattern(12, 103)));
-    assert_eq!(
-        format!("{read:?}"),
-        "MultiSizeBitmapFont { glyphs: 7808 drawn }"
-    );
+    assert_eq!(format!("{read:?}"), "MultiSizeBitmapFont { glyphs: 7808 drawn }");
 }
 
 #[test]

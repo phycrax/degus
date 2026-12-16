@@ -59,13 +59,7 @@ const HANDLED: [(u16, u16); 8] = [
     (ICL_SWITCH, 2),
 ];
 /// System VPs only the display writes.
-const READ_ONLY: [(u16, u16); 5] = [
-    (VERSION, 2),
-    (PIC_NOW, 2),
-    (LED_NOW, 1),
-    (LCD_HOR, 2),
-    (0x0032, 8),
-];
+const READ_ONLY: [(u16, u16); 5] = [(VERSION, 2), (PIC_NOW, 2), (LED_NOW, 1), (LCD_HOR, 2), (0x0032, 8)];
 
 fn touches(start: u16, words: usize, (at, len): (u16, u16)) -> bool {
     let end = usize::from(start) + words;
@@ -76,10 +70,7 @@ impl Sim {
     /// Sets the system variables to their power-on values.
     pub(crate) fn init_system(&mut self) {
         let config = &self.config;
-        let led = u16::from_be_bytes([
-            config.brightness.min(100),
-            config.standby_brightness.min(100),
-        ]);
+        let led = u16::from_be_bytes([config.brightness.min(100), config.standby_brightness.min(100)]);
         let standby_delay = config.standby_delay;
         let _ = self.vp.write(LED_CONFIG, &[led, standby_delay]);
         // The guide: volume starts at 0x40, 100 %.
@@ -103,10 +94,7 @@ impl Sim {
                     let id = self.vp.high(MUSIC_PLAY);
                     let volume = self.vp.high(MUSIC_PLAY + 1).min(FULL_VOLUME);
                     let wae = if self.vp.high(MUSIC_PLAY + 2) == ENABLE {
-                        u16::from_be_bytes([
-                            self.vp.low(MUSIC_PLAY + 2),
-                            self.vp.high(MUSIC_PLAY + 3),
-                        ])
+                        u16::from_be_bytes([self.vp.low(MUSIC_PLAY + 2), self.vp.high(MUSIC_PLAY + 3)])
                     } else {
                         self.config.music_wae.into()
                     };
@@ -115,11 +103,7 @@ impl Sim {
             }
         }
         // The status byte is the display's.
-        let status = if self.music_until.is_some() {
-            PLAYING
-        } else {
-            STOPPED
-        };
+        let status = if self.music_until.is_some() { PLAYING } else { STOPPED };
         self.vp.set_low(MUSIC_PLAY + 1, status);
     }
 
@@ -179,8 +163,7 @@ impl Sim {
         let _ = self.vp.write(VERSION, &VERSION_WORDS);
         self.vp.set(PIC_NOW, self.page);
         self.vp.set(GUI_STATUS, 0);
-        self.vp
-            .set(LED_NOW, u16::from_be_bytes([ENABLE, self.brightness]));
+        self.vp.set(LED_NOW, u16::from_be_bytes([ENABLE, self.brightness]));
         self.vp.set(LCD_HOR, screen.w);
         self.vp.set(LCD_VER, screen.h);
         self.vp.set_low(SYSTEM_CONFIG + 1, flags);

@@ -75,25 +75,19 @@ impl OutlinePen for Path {
     }
 
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.segments
-            .push(Segment::Quad([self.current, (cx0, cy0), (x, y)]));
+        self.segments.push(Segment::Quad([self.current, (cx0, cy0), (x, y)]));
         self.current = (x, y);
     }
 
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.segments.push(Segment::Cubic([
-            self.current,
-            (cx0, cy0),
-            (cx1, cy1),
-            (x, y),
-        ]));
+        self.segments
+            .push(Segment::Cubic([self.current, (cx0, cy0), (cx1, cy1), (x, y)]));
         self.current = (x, y);
     }
 
     fn close(&mut self) {
         if self.current != self.start {
-            self.segments
-                .push(Segment::Line([self.current, self.start]));
+            self.segments.push(Segment::Line([self.current, self.start]));
         }
         self.current = self.start;
     }
@@ -136,9 +130,7 @@ impl Path {
             match *segment {
                 Segment::Line([a, b]) => rasterizer.draw_line(map(a), map(b)),
                 Segment::Quad([a, b, c]) => rasterizer.draw_quad(map(a), map(b), map(c)),
-                Segment::Cubic([a, b, c, d]) => {
-                    rasterizer.draw_cubic(map(a), map(b), map(c), map(d))
-                }
+                Segment::Cubic([a, b, c, d]) => rasterizer.draw_cubic(map(a), map(b), map(c), map(d)),
             }
         }
         let mut coverage = vec![0; (width * height) as usize];

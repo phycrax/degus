@@ -51,9 +51,7 @@ pub(crate) struct SimArgs {
 }
 
 fn parse_size(text: &str) -> Result<Size, String> {
-    let (w, h) = text
-        .split_once(['x', 'X'])
-        .ok_or("expected WxH, such as 800x480")?;
+    let (w, h) = text.split_once(['x', 'X']).ok_or("expected WxH, such as 800x480")?;
     let number = |n: &str| n.trim().parse::<u16>().map_err(|e| format!("{n:?}: {e}"));
     let (w, h) = (number(w)?, number(h)?);
     if w == 0 || h == 0 {

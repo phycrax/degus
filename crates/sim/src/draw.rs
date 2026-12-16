@@ -137,14 +137,7 @@ pub(crate) enum Blend {
 }
 
 /// Draws `src_rect` of `src` with its top left corner at `(x, y)`.
-pub(crate) fn blit(
-    fb: &mut RgbImage,
-    src: &RgbImage,
-    src_rect: Rect,
-    x: i32,
-    y: i32,
-    blend: Blend,
-) {
+pub(crate) fn blit(fb: &mut RgbImage, src: &RgbImage, src_rect: Rect, x: i32, y: i32, blend: Blend) {
     // Clip to the source first, then to the framebuffer.
     let Some((sxs, sys)) = src_rect.clip(src.width(), src.height()) else {
         return;
@@ -180,10 +173,7 @@ pub(crate) fn blit(
             match blend {
                 Blend::Opaque => *d = s,
                 Blend::Key { color, tolerance } => {
-                    let near =
-                        s.0.iter()
-                            .zip(color.0)
-                            .all(|(&c, k)| c.abs_diff(k) <= tolerance);
+                    let near = s.0.iter().zip(color.0).all(|(&c, k)| c.abs_diff(k) <= tolerance);
                     if !near {
                         *d = s;
                     }
@@ -196,8 +186,7 @@ pub(crate) fn blit(
                 }
                 Blend::Gains { icon, background } => {
                     for (dc, sc) in d.0.iter_mut().zip(s.0) {
-                        let mixed = u32::from(sc) * u32::from(icon)
-                            + u32::from(*dc) * u32::from(background);
+                        let mixed = u32::from(sc) * u32::from(icon) + u32::from(*dc) * u32::from(background);
                         *dc = (mixed / 256).min(255) as u8;
                     }
                 }

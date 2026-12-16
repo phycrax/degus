@@ -96,11 +96,7 @@ impl Sim {
                 // answer. The guide allows reads of 1-125 words.
                 let max = self.max_words();
                 if usize::from(len) > max {
-                    let with = if self.crc().is_some() {
-                        " with CRC"
-                    } else {
-                        ""
-                    };
+                    let with = if self.crc().is_some() { " with CRC" } else { "" };
                     return self.note(format!(
                         "read of {len} words from {vp:#06X} not answered: one frame holds \
                          {max}{with}"

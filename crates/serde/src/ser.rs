@@ -32,10 +32,7 @@ impl Output for Slice<'_> {
     #[inline(never)]
     fn extend(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
         let end = self.len + bytes.len();
-        let slot = self
-            .buf
-            .get_mut(self.len..end)
-            .ok_or(EncodeError::BufferFull)?;
+        let slot = self.buf.get_mut(self.len..end).ok_or(EncodeError::BufferFull)?;
         slot.copy_from_slice(bytes);
         self.len = end;
         Ok(())
@@ -126,8 +123,7 @@ impl<O: Output> ser::Serializer for &mut Serializer<O> {
             error: None,
         };
         // An error without one of ours is the value's own `Display` failing.
-        fmt::write(&mut text, format_args!("{value}"))
-            .map_err(|fmt::Error| text.error.unwrap_or(EncodeError::Custom))
+        fmt::write(&mut text, format_args!("{value}")).map_err(|fmt::Error| text.error.unwrap_or(EncodeError::Custom))
     }
 
     fn serialize_none(self) -> Result<(), EncodeError> {
@@ -260,11 +256,7 @@ impl<O: Output> ser::SerializeStruct for &mut Serializer<O> {
     type Ok = ();
     type Error = EncodeError;
 
-    fn serialize_field<T: Serialize + ?Sized>(
-        &mut self,
-        _key: &'static str,
-        value: &T,
-    ) -> Result<(), EncodeError> {
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, _key: &'static str, value: &T) -> Result<(), EncodeError> {
         value.serialize(&mut **self)
     }
 

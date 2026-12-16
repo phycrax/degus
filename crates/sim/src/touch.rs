@@ -141,8 +141,7 @@ impl Sim {
         let (Some(target), since) = (press.target, press.since) else {
             return;
         };
-        let Some(TouchAction::KeyCode(key)) = self.target_touch(target).map(|t| t.action.clone())
-        else {
+        let Some(TouchAction::KeyCode(key)) = self.target_touch(target).map(|t| t.action.clone()) else {
             return;
         };
         let hold = Duration::from_millis(100) * u32::from(key.hold_time);
@@ -196,10 +195,7 @@ impl Sim {
                 .get(page)?
                 .touch
                 .iter()
-                .position(|t| {
-                    matches!(t.action, TouchAction::Basic(_))
-                        && Rect::from_area(t.area).contains(kx, ky)
-                })
+                .position(|t| matches!(t.action, TouchAction::Basic(_)) && Rect::from_area(t.area).contains(kx, ky))
                 .map(Target::Keyboard);
         }
         self.controls()?

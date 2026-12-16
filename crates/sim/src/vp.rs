@@ -78,10 +78,7 @@ impl VpSpace {
     pub fn bytes(&self, vp: u16, len: usize) -> Vec<u8> {
         let start = usize::from(vp);
         let end = (start + len.div_ceil(2)).min(VP_WORDS);
-        let mut bytes: Vec<u8> = self.words[start..end]
-            .iter()
-            .flat_map(|w| w.to_be_bytes())
-            .collect();
+        let mut bytes: Vec<u8> = self.words[start..end].iter().flat_map(|w| w.to_be_bytes()).collect();
         bytes.truncate(len);
         bytes
     }
@@ -89,9 +86,7 @@ impl VpSpace {
     /// `n` words from `vp` on as one big-endian number, wrapping past
     /// `0xFFFF`.
     fn wide(&self, vp: u16, n: u16) -> u64 {
-        (0..n).fold(0, |acc, i| {
-            acc << 16 | u64::from(self.get(vp.wrapping_add(i)))
-        })
+        (0..n).fold(0, |acc, i| acc << 16 | u64::from(self.get(vp.wrapping_add(i))))
     }
 
     pub(crate) fn clear(&mut self) {
@@ -113,13 +108,10 @@ impl VpSpace {
     /// Writes `words` from `vp` on.
     pub(crate) fn write(&mut self, vp: u16, words: &[u16]) -> Result<(), OutOfRange> {
         let start = usize::from(vp);
-        let target = self
-            .words
-            .get_mut(start..start + words.len())
-            .ok_or(OutOfRange {
-                start: vp,
-                words: words.len(),
-            })?;
+        let target = self.words.get_mut(start..start + words.len()).ok_or(OutOfRange {
+            start: vp,
+            words: words.len(),
+        })?;
         target.copy_from_slice(words);
         Ok(())
     }

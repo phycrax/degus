@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use degus_sim::Sim;
 use degus_sim_gui::egui::{
-    self, Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TouchDeviceId,
-    TouchId, TouchPhase, vec2,
+    self, Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TouchDeviceId, TouchId, TouchPhase, vec2,
 };
 use degus_sim_gui::{Screen, SimThread, Zoom};
 use support::*;
@@ -40,12 +39,7 @@ impl Window {
         self.frame_with(sim, events, |_| {});
     }
 
-    fn frame_with(
-        &mut self,
-        sim: &SimThread,
-        events: Vec<Event>,
-        mut extra: impl FnMut(&mut egui::Ui),
-    ) {
+    fn frame_with(&mut self, sim: &SimThread, events: Vec<Event>, mut extra: impl FnMut(&mut egui::Ui)) {
         self.time += 0.02;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
@@ -116,10 +110,7 @@ fn a_click_between_two_frames_is_a_tap() {
     let mut window = Window::new();
     window.frame(&sim, vec![]);
     let key = window.at(20.0, 20.0);
-    window.frame(
-        &sim,
-        vec![moved(key), button(key, true), button(key, false)],
-    );
+    window.frame(&sim, vec![moved(key), button(key, true), button(key, false)]);
     assert_eq!(host.frame(ANSWER), upload(KEY_VP, &[KEY_VALUE]));
     assert!(!pressed(&sim));
 }
@@ -196,10 +187,7 @@ fn a_finger_held_still_stays_down() {
         pos: key,
         force: None,
     };
-    window.frame(
-        &sim,
-        vec![touch(TouchPhase::Start), moved(key), button(key, true)],
-    );
+    window.frame(&sim, vec![touch(TouchPhase::Start), moved(key), button(key, true)]);
     assert!(pressed(&sim));
     // egui calls this a long touch after 0.8 s.
     for _ in 0..100 {
@@ -208,11 +196,7 @@ fn a_finger_held_still_stays_down() {
     assert!(pressed(&sim));
     window.frame(
         &sim,
-        vec![
-            touch(TouchPhase::End),
-            button(key, false),
-            Event::PointerGone,
-        ],
+        vec![touch(TouchPhase::End), button(key, false), Event::PointerGone],
     );
     assert!(!pressed(&sim));
 }

@@ -30,11 +30,7 @@ fn encode_bytes(bytes: &[u8], options: &IclOptions, limit: usize) -> Result<Prep
 /// Encodes `image`, retrying at lower quality per [`IclOptions::oversize`]
 /// while the JPEG exceeds `limit` bytes. Returns the JPEG and the quality it
 /// was encoded at.
-fn encode_image(
-    image: &DynamicImage,
-    options: &IclOptions,
-    limit: usize,
-) -> Result<(PreparedJpeg, u8)> {
+fn encode_image(image: &DynamicImage, options: &IclOptions, limit: usize) -> Result<(PreparedJpeg, u8)> {
     let (width, height) = image.dimensions();
     let too_large = || Error::ImageTooLarge { width, height };
     let w = u16::try_from(width).map_err(|_| too_large())?;
@@ -75,13 +71,7 @@ pub(crate) fn flatten(image: &DynamicImage, background: [u8; 3]) -> Vec<u8> {
     rgb
 }
 
-fn encode_rgb(
-    rgb: &[u8],
-    width: u16,
-    height: u16,
-    quality: u8,
-    subsampling: Subsampling,
-) -> Result<Vec<u8>> {
+fn encode_rgb(rgb: &[u8], width: u16, height: u16, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = Encoder::new(&mut out, quality);
     encoder.set_sampling_factor(match subsampling {
@@ -97,8 +87,9 @@ fn encode_rgb(
 mod tests {
     use std::assert_matches;
 
-    use super::*;
     use image::{Rgba, RgbaImage};
+
+    use super::*;
 
     #[test]
     fn flatten_blends_alpha_onto_background() {
@@ -107,10 +98,7 @@ mod tests {
             1 => Rgba([10, 20, 30, 0]),
             _ => Rgba([0, 0, 0, 128]),
         }));
-        assert_eq!(
-            flatten(&image, [200, 100, 50]),
-            [10, 20, 30, 200, 100, 50, 100, 50, 25]
-        );
+        assert_eq!(flatten(&image, [200, 100, 50]), [10, 20, 30, 200, 100, 50, 100, 50, 25]);
     }
 
     fn stripes(size: u32) -> DynamicImage {
@@ -127,11 +115,7 @@ mod tests {
     fn reduce_quality_retries_until_it_fits() {
         let image = stripes(64);
         let rgb = flatten(&image, [255; 3]);
-        let size_at = |quality| {
-            encode_rgb(&rgb, 64, 64, quality, Subsampling::S420)
-                .unwrap()
-                .len()
-        };
+        let size_at = |quality| encode_rgb(&rgb, 64, 64, quality, Subsampling::S420).unwrap().len();
         let limit = size_at(60);
         let encode = |oversize| {
             let options = IclOptions {
@@ -142,17 +126,11 @@ mod tests {
             encode_image(&image, &options, limit)
         };
 
-        assert_matches!(
-            encode(OversizePolicy::Error),
-            Err(Error::IconTooLarge { .. })
-        );
+        assert_matches!(encode(OversizePolicy::Error), Err(Error::IconTooLarge { .. }));
         // Step 1 settles on the highest quality that fits.
         let quality = encode(OversizePolicy::reduce_quality()).unwrap().1;
         assert!(size_at(quality) <= limit);
-        assert!(
-            (quality + 1..=90).all(|q| size_at(q) > limit),
-            "quality {quality}"
-        );
+        assert!((quality + 1..=90).all(|q| size_at(q) > limit), "quality {quality}");
         // Larger steps try 90, 80, 70, ...
         let quality = encode(OversizePolicy::ReduceQuality { step: 10 })
             .ok()
@@ -169,10 +147,7 @@ mod tests {
                 oversize: OversizePolicy::ReduceQuality { step },
                 ..IclOptions::default()
             };
-            assert_matches!(
-                encode_image(&image, &options, 100),
-                Err(Error::IconTooLarge { .. })
-            );
+            assert_matches!(encode_image(&image, &options, 100), Err(Error::IconTooLarge { .. }));
         }
     }
 }

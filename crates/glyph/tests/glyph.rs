@@ -19,11 +19,7 @@ fn face() -> Face {
             glyph(
                 'H',
                 600,
-                vec![
-                    rect(100, 0, 200, 700),
-                    rect(400, 0, 500, 700),
-                    rect(200, 300, 400, 400),
-                ],
+                vec![rect(100, 0, 200, 700), rect(400, 0, 500, 700), rect(200, 300, 400, 400)],
             ),
             glyph(' ', 600, vec![]),
         ],
@@ -59,31 +55,19 @@ fn whole_pixel_rectangles_are_fully_covered() {
     assert_eq!((g.left, g.top, g.width, g.height), (1, 5, 4, 7));
 
     let h = scaler.render('H').unwrap().unwrap();
-    assert_eq!(
-        rows(&h),
-        ["#..#", "#..#", "#..#", "####", "#..#", "#..#", "#..#"]
-    );
+    assert_eq!(rows(&h), ["#..#", "#..#", "#..#", "####", "#..#", "#..#", "#..#"]);
 }
 
 #[test]
 fn partly_covered_pixels_get_partial_coverage() {
     // At 15 px, 'A' spans x 1.5 to 7.5 and y 0 to 10.5.
     let face = face();
-    let a = face
-        .scaler(15.0, Hinting::None)
-        .unwrap()
-        .render('A')
-        .unwrap()
-        .unwrap();
+    let a = face.scaler(15.0, Hinting::None).unwrap().render('A').unwrap().unwrap();
     assert_eq!((a.left, a.top, a.width, a.height), (1, 11, 7, 11));
     let half = |c: u8| (126..=129).contains(&c);
     // The left and right columns and the top row are half covered.
     assert!(half(a.at(0, 5)) && half(a.at(6, 5)) && half(a.at(3, 0)));
-    assert!(
-        a.at(0, 0) < 70,
-        "a corner is a quarter covered: {}",
-        a.at(0, 0)
-    );
+    assert!(a.at(0, 0) < 70, "a corner is a quarter covered: {}", a.at(0, 0));
     assert_eq!(a.at(3, 5), 255);
     assert_eq!(a.at(-1, 5), 0);
     assert_eq!(a.at(7, 5), 0);
@@ -92,12 +76,7 @@ fn partly_covered_pixels_get_partial_coverage() {
 #[test]
 fn a_space_advances_without_coverage() {
     let face = face();
-    let space = face
-        .scaler(10.0, Hinting::None)
-        .unwrap()
-        .render(' ')
-        .unwrap()
-        .unwrap();
+    let space = face.scaler(10.0, Hinting::None).unwrap().render(' ').unwrap().unwrap();
     assert_eq!((space.width, space.height, space.advance), (0, 0, 6.0));
     assert!(space.coverage.is_empty());
 }
@@ -105,13 +84,7 @@ fn a_space_advances_without_coverage() {
 #[test]
 fn characters_the_font_lacks_have_no_glyph() {
     let face = face();
-    assert!(
-        face.scaler(10.0, Hinting::None)
-            .unwrap()
-            .render('Z')
-            .unwrap()
-            .is_none()
-    );
+    assert!(face.scaler(10.0, Hinting::None).unwrap().render('Z').unwrap().is_none());
     assert!(!face.has_char('Z'));
     assert!(face.has_char('A'));
     assert_eq!(face.advance('Z', 10.0), None);
@@ -161,12 +134,7 @@ fn baselines_put_the_line_in_the_middle_of_a_cell() {
 fn glyphs_centre_their_advance_in_a_cell() {
     // 'A' advances 6 px from its pen and its coverage starts 1 px in.
     let face = face();
-    let a = face
-        .scaler(10.0, Hinting::None)
-        .unwrap()
-        .render('A')
-        .unwrap()
-        .unwrap();
+    let a = face.scaler(10.0, Hinting::None).unwrap().render('A').unwrap().unwrap();
     assert_eq!(a.centred_left(6.0), 1);
     assert_eq!(a.centred_left(10.0), 3);
     assert_eq!(a.centred_left(4.0), 0);

@@ -3,8 +3,8 @@
 //! of the frame.
 
 use degus_codec::{
-    Accumulator, Address, Checksum, Crc, DecodeError, EncodeError, Feed, FrameWriter, MAX_CONTENT,
-    MAX_FRAME, Request, Response, Space, split,
+    Accumulator, Address, Checksum, Crc, DecodeError, EncodeError, Feed, FrameWriter, MAX_CONTENT, MAX_FRAME, Request,
+    Response, Space, split,
 };
 use hex_literal::hex;
 
@@ -13,10 +13,7 @@ fn encode_request(request: Request<'_>, crc: Option<Crc>) -> Vec<u8> {
 }
 
 fn encode_response(response: Response<'_>, crc: Option<Crc>) -> Vec<u8> {
-    response
-        .encode(&mut [0u8; MAX_FRAME], crc)
-        .unwrap()
-        .to_vec()
+    response.encode(&mut [0u8; MAX_FRAME], crc).unwrap().to_vec()
 }
 
 /// Decodes one whole request, which must use up `frame`.
@@ -77,17 +74,7 @@ fn speaks_the_guides_examples() {
             ],
         ),
     ];
-    for (
-        crc,
-        [
-            write_frame,
-            read_frame,
-            ack_frame,
-            reply_frame,
-            upload_frame,
-        ],
-    ) in examples
-    {
+    for (crc, [write_frame, read_frame, ack_frame, reply_frame, upload_frame]) in examples {
         assert_eq!(encode_request(write, crc), write_frame);
         assert_eq!(request(write_frame, crc), write);
         assert_eq!(encode_request(read, crc), read_frame);
@@ -136,16 +123,10 @@ fn speaks_the_guides_uart2_examples() {
 #[test]
 fn reads_registers() {
     let read = Request::Read {
-        addr: Address::Register {
-            page: 0x00,
-            reg: 0x0A,
-        },
+        addr: Address::Register { page: 0x00, reg: 0x0A },
         len: 4,
     };
-    assert_eq!(
-        encode_request(read, Crc::off()),
-        hex!("5AA5 04 81 00 0A 04")
-    );
+    assert_eq!(encode_request(read, Crc::off()), hex!("5AA5 04 81 00 0A 04"));
     assert_eq!(request(&hex!("5AA5 04 81 00 0A 04"), Crc::off()), read);
 }
 
@@ -153,10 +134,7 @@ fn reads_registers() {
 #[test]
 fn round_trips_every_space() {
     let addrs = [
-        Address::Register {
-            page: 0x08,
-            reg: 0x10,
-        },
+        Address::Register { page: 0x08, reg: 0x10 },
         Address::Vp(0x1234),
         Address::Dword(0x0001_0203),
         Address::Curve(0x83),
@@ -193,14 +171,8 @@ fn acks_carry_the_write_command() {
         encode_response(Response::Ack(Space::Dword), Crc::off()),
         hex!("5AA5 03 86 4F4B")
     );
-    assert_eq!(
-        Response::from_content(&hex!("82 4E4F")),
-        Err(DecodeError::BadAck)
-    );
-    assert_eq!(
-        Response::from_content(&hex!("82 4F")),
-        Err(DecodeError::Truncated)
-    );
+    assert_eq!(Response::from_content(&hex!("82 4E4F")), Err(DecodeError::BadAck));
+    assert_eq!(Response::from_content(&hex!("82 4F")), Err(DecodeError::Truncated));
 }
 
 #[test]
@@ -244,14 +216,8 @@ fn rejects_what_is_no_frame() {
         Err(DecodeError::UnknownCommand)
     );
     // A read without its length, a write without all of its address.
-    assert_eq!(
-        Request::from_content(&hex!("83 1000")),
-        Err(DecodeError::Truncated)
-    );
-    assert_eq!(
-        Request::from_content(&hex!("86 0001 02")),
-        Err(DecodeError::Truncated)
-    );
+    assert_eq!(Request::from_content(&hex!("83 1000")), Err(DecodeError::Truncated));
+    assert_eq!(Request::from_content(&hex!("86 0001 02")), Err(DecodeError::Truncated));
     assert_eq!(Request::from_content(&[]), Err(DecodeError::Truncated));
     // A bit flipped in the CRC.
     assert_eq!(
@@ -285,36 +251,21 @@ fn bytes_after_a_reads_length_are_ignored() {
 #[test]
 fn split_takes_one_frame_and_returns_the_rest() {
     let input = hex!("5AA5 05 82 4F4B A5EF 0102");
-    assert_eq!(
-        split(&input, Crc::on()),
-        Ok((&hex!("82 4F4B")[..], &hex!("0102")[..]))
-    );
+    assert_eq!(split(&input, Crc::on()), Ok((&hex!("82 4F4B")[..], &hex!("0102")[..])));
     // The CRC trailer counts towards the length byte.
     assert_eq!(
         split(&input, Crc::off()),
         Ok((&hex!("82 4F4B A5EF")[..], &hex!("0102")[..]))
     );
-    assert_eq!(
-        split(&hex!("5AA5 0A 83 12"), Crc::off()),
-        Err(DecodeError::Truncated)
-    );
-    assert_eq!(
-        split(&hex!("5AA5 02 82 4F"), Crc::off()),
-        Err(DecodeError::BadLength)
-    );
+    assert_eq!(split(&hex!("5AA5 0A 83 12"), Crc::off()), Err(DecodeError::Truncated));
+    assert_eq!(split(&hex!("5AA5 02 82 4F"), Crc::off()), Err(DecodeError::BadLength));
     // Too short once the CRC is counted.
     assert_eq!(
         split(&hex!("5AA5 04 83 000F 01"), Crc::on()),
         Err(DecodeError::BadLength)
     );
-    assert_eq!(
-        split(&hex!("A55A 03 82 4F4B"), Crc::off()),
-        Err(DecodeError::BadHeader)
-    );
-    assert_eq!(
-        split(&hex!("5AA5"), Crc::off()),
-        Err(DecodeError::Truncated)
-    );
+    assert_eq!(split(&hex!("A55A 03 82 4F4B"), Crc::off()), Err(DecodeError::BadHeader));
+    assert_eq!(split(&hex!("5AA5"), Crc::off()), Err(DecodeError::Truncated));
 }
 
 /// A VP write's command and address take 3 bytes, a reply's 4 with its
@@ -356,10 +307,7 @@ fn a_short_buffer_is_full() {
     let ack = Response::Ack(Space::Vp);
     // 6 bytes hold an ack without a CRC, not with one.
     assert_eq!(ack.encode(&mut [0u8; 6], Crc::off()).unwrap().len(), 6);
-    assert_eq!(
-        ack.encode(&mut [0u8; 7], Crc::on()),
-        Err(EncodeError::BufferFull)
-    );
+    assert_eq!(ack.encode(&mut [0u8; 7], Crc::on()), Err(EncodeError::BufferFull));
     assert_eq!(ack.encode(&mut [0u8; 8], Crc::on()).unwrap().len(), 8);
     assert_eq!(
         FrameWriter::new(&mut [0u8; 2], Crc::off()).unwrap_err(),
@@ -375,10 +323,7 @@ fn a_short_buffer_is_full() {
 fn writes_data_in_place() {
     let mut buf = [0u8; MAX_FRAME];
     let mut writer = Response::begin_data(&mut buf, Address::Vp(0x000F), 2, Crc::on()).unwrap();
-    writer
-        .reserve(4)
-        .unwrap()
-        .copy_from_slice(&hex!("1410 6322"));
+    writer.reserve(4).unwrap().copy_from_slice(&hex!("1410 6322"));
     assert_eq!(writer.content(), hex!("83 000F 02 1410 6322"));
     let frame = writer.finish();
     assert_eq!(
@@ -391,10 +336,7 @@ fn writes_data_in_place() {
     );
     // A failed reserve leaves the frame as it was.
     let mut writer = Request::begin_write(&mut buf, Address::Vp(0x1000), Crc::off()).unwrap();
-    assert_eq!(
-        writer.reserve(MAX_CONTENT).unwrap_err(),
-        EncodeError::FrameTooLong
-    );
+    assert_eq!(writer.reserve(MAX_CONTENT).unwrap_err(), EncodeError::FrameTooLong);
     writer.push(&hex!("3132")).unwrap();
     assert_eq!(writer.finish(), hex!("5AA5 05 82 1000 3132"));
 }
@@ -498,10 +440,7 @@ fn accumulates_frames_split_anywhere() {
     }
     assert_eq!(
         out,
-        [
-            Ok(hex!("82 1000 3132").to_vec()),
-            Ok(hex!("83 000F 01").to_vec())
-        ]
+        [Ok(hex!("82 1000 3132").to_vec()), Ok(hex!("83 000F 01").to_vec())]
     );
 }
 
@@ -525,10 +464,7 @@ fn drops_noise_byte_by_byte() {
 fn finds_a_header_after_a_stray_5a() {
     let mut acc = Accumulator::new([0u8; MAX_CONTENT], Crc::off());
     let out = feed_all(&mut acc, &hex!("5A 5AA5 04 83 000F 01"));
-    assert_eq!(
-        out,
-        [Err(DecodeError::BadHeader), Ok(hex!("83 000F 01").to_vec())]
-    );
+    assert_eq!(out, [Err(DecodeError::BadHeader), Ok(hex!("83 000F 01").to_vec())]);
     // And `5A` then anything else is two bytes of noise.
     let out = feed_all(&mut acc, &hex!("5A 00"));
     assert_eq!(out, [Err(DecodeError::BadHeader)]);
@@ -537,14 +473,8 @@ fn finds_a_header_after_a_stray_5a() {
 #[test]
 fn drops_a_bad_frame_and_finds_the_next() {
     let mut acc = Accumulator::new([0u8; MAX_CONTENT], Crc::on());
-    let out = feed_all(
-        &mut acc,
-        &hex!("5AA5 06 83 000F 01 ED91 5AA5 06 83 000F 01 ED90"),
-    );
-    assert_eq!(
-        out,
-        [Err(DecodeError::BadCrc), Ok(hex!("83 000F 01").to_vec())]
-    );
+    let out = feed_all(&mut acc, &hex!("5AA5 06 83 000F 01 ED91 5AA5 06 83 000F 01 ED90"));
+    assert_eq!(out, [Err(DecodeError::BadCrc), Ok(hex!("83 000F 01").to_vec())]);
 
     // A length too short for a frame with a CRC: what follows is noise.
     let out = feed_all(&mut acc, &hex!("5AA5 04 83 000F 01"));
@@ -556,10 +486,7 @@ fn drops_a_bad_frame_and_finds_the_next() {
 fn refuses_frames_longer_than_its_buffer() {
     let mut buf = [0u8; 4];
     let mut acc = Accumulator::new(&mut buf[..], Crc::off());
-    assert_eq!(
-        feed_all(&mut acc, &hex!("5AA5 05"))[..],
-        [Err(DecodeError::TooLarge)]
-    );
+    assert_eq!(feed_all(&mut acc, &hex!("5AA5 05"))[..], [Err(DecodeError::TooLarge)]);
     // Content and CRC that fit are taken.
     assert_eq!(
         feed_all(&mut acc, &hex!("5AA5 04 83 000F 01")),
@@ -573,8 +500,5 @@ fn reset_drops_a_partial_frame() {
     assert_eq!(feed_all(&mut acc, &hex!("5AA5 05 82 10")), []);
     acc.reset();
     let out = feed_all(&mut acc, &hex!("00 5AA5 04 83 000F 01"));
-    assert_eq!(
-        out,
-        [Err(DecodeError::BadHeader), Ok(hex!("83 000F 01").to_vec())]
-    );
+    assert_eq!(out, [Err(DecodeError::BadHeader), Ok(hex!("83 000F 01").to_vec())]);
 }

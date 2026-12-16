@@ -36,12 +36,7 @@ pub(crate) fn read_number(vp: &VpSpace, at: u16, data_type: DataType) -> Number 
 /// when `leading_zeros` is set.
 // ASSUME: digits that do not fit are cut from the left, and a value that
 // is not finite shows as `-`.
-pub(crate) fn format_number(
-    number: Number,
-    integer_digits: u8,
-    decimal_digits: u8,
-    leading_zeros: bool,
-) -> String {
+pub(crate) fn format_number(number: Number, integer_digits: u8, decimal_digits: u8, leading_zeros: bool) -> String {
     let n = integer_digits.min(MAX_DIGITS);
     let d = decimal_digits.min(MAX_DIGITS - n);
     let scale = 10u128.pow(d.into());
@@ -109,24 +104,14 @@ pub(crate) enum InputWrite {
 // ASSUME: a value the type cannot hold is rejected like an out-of-limits
 // one, and a float input writes the number itself, not the fixed-point
 // integer.
-pub(crate) fn input_write(
-    value: i128,
-    data_type: InputDataType,
-    decimal_digits: u8,
-) -> Option<InputWrite> {
-    let words = |bits: u64, n: usize| -> Vec<u16> {
-        (0..n).rev().map(|i| (bits >> (16 * i)) as u16).collect()
-    };
+pub(crate) fn input_write(value: i128, data_type: InputDataType, decimal_digits: u8) -> Option<InputWrite> {
+    let words = |bits: u64, n: usize| -> Vec<u16> { (0..n).rev().map(|i| (bits >> (16 * i)) as u16).collect() };
     Some(match data_type {
         InputDataType::I16 => InputWrite::Words(vec![i16::try_from(value).ok()?.cast_unsigned()]),
-        InputDataType::I32 => {
-            InputWrite::Words(words(i32::try_from(value).ok()?.cast_unsigned().into(), 2))
-        }
+        InputDataType::I32 => InputWrite::Words(words(i32::try_from(value).ok()?.cast_unsigned().into(), 2)),
         InputDataType::HighByte => InputWrite::HighByte(u8::try_from(value).ok()?),
         InputDataType::LowByte => InputWrite::LowByte(u8::try_from(value).ok()?),
-        InputDataType::I64 => {
-            InputWrite::Words(words(i64::try_from(value).ok()?.cast_unsigned(), 4))
-        }
+        InputDataType::I64 => InputWrite::Words(words(i64::try_from(value).ok()?.cast_unsigned(), 4)),
         InputDataType::Float => {
             let scale = 10f64.powi(i32::from(decimal_digits.min(MAX_DIGITS)));
             let float = (value as f64 / scale) as f32;
@@ -157,11 +142,7 @@ mod tests {
             (Float(f64::NAN), 2, 1, false, "-"),
         ];
         for (number, n, d, zeros, text) in cases {
-            assert_eq!(
-                format_number(number, n, d, zeros),
-                text,
-                "{number:?} {n}.{d}"
-            );
+            assert_eq!(format_number(number, n, d, zeros), text, "{number:?} {n}.{d}");
         }
         assert_eq!(field_chars(3, 1, ""), 5);
         assert_eq!(field_chars(2, 0, "mA"), 4);
@@ -173,22 +154,10 @@ mod tests {
         vp.write(0x1000, &[0xFFFE, 0x0001, 0x0000, 0x0000]).unwrap();
         assert_eq!(read_number(&vp, 0x1000, DataType::I16), Number::Int(-2));
         assert_eq!(read_number(&vp, 0x1000, DataType::U16), Number::Int(0xFFFE));
-        assert_eq!(
-            read_number(&vp, 0x1000, DataType::HighByte),
-            Number::Int(0xFF)
-        );
-        assert_eq!(
-            read_number(&vp, 0x1000, DataType::LowByte),
-            Number::Int(0xFE)
-        );
-        assert_eq!(
-            read_number(&vp, 0x1000, DataType::I32),
-            Number::Int(-131_071)
-        );
-        assert_eq!(
-            read_number(&vp, 0x1000, DataType::U32),
-            Number::Int(0xFFFE_0001)
-        );
+        assert_eq!(read_number(&vp, 0x1000, DataType::HighByte), Number::Int(0xFF));
+        assert_eq!(read_number(&vp, 0x1000, DataType::LowByte), Number::Int(0xFE));
+        assert_eq!(read_number(&vp, 0x1000, DataType::I32), Number::Int(-131_071));
+        assert_eq!(read_number(&vp, 0x1000, DataType::U32), Number::Int(0xFFFE_0001));
         vp.write(0x2000, &[0x42C6, 0x0000]).unwrap();
         assert_eq!(read_number(&vp, 0x2000, DataType::F32), Number::Float(99.0));
     }
@@ -206,10 +175,7 @@ mod tests {
     #[test]
     fn writes_input_values_by_type() {
         use InputDataType::*;
-        assert_eq!(
-            input_write(-2, I16, 0),
-            Some(InputWrite::Words(vec![0xFFFE]))
-        );
+        assert_eq!(input_write(-2, I16, 0), Some(InputWrite::Words(vec![0xFFFE])));
         assert_eq!(input_write(40_000, I16, 0), None);
         assert_eq!(
             input_write(70_000, I32, 0),
@@ -221,9 +187,6 @@ mod tests {
             input_write(990, Float, 1),
             Some(InputWrite::Words(vec![0x42C6, 0x0000]))
         );
-        assert_eq!(
-            input_write(-1, I64, 0),
-            Some(InputWrite::Words(vec![0xFFFF; 4]))
-        );
+        assert_eq!(input_write(-1, I64, 0), Some(InputWrite::Words(vec![0xFFFF; 4])));
     }
 }

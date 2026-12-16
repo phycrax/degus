@@ -8,12 +8,12 @@ use std::time::Duration;
 use degus_codec::{Address, Crc, MAX_FRAME, Request, Response};
 use degus_set::config::{Audio, Config};
 use degus_set::controls::{
-    Align, Area, DataInput, DataVar, Display, Encoding, GrayTextVar, IconVar, KeyCode, Keyboard,
-    Point, ProgressBar, Spacing, TextAlign, TextVar, Touch, TouchAction, rgb565,
+    Align, Area, DataInput, DataVar, Display, Encoding, GrayTextVar, IconVar, KeyCode, Keyboard, Point, ProgressBar,
+    Spacing, TextAlign, TextVar, Touch, TouchAction, rgb565,
 };
 use degus_set::font::{
-    BitmapFont, BitmapGlyph, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
-    MultiSizeBitmapFont, MultiSizeGrayFont,
+    BitmapFont, BitmapGlyph, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph, MultiSizeBitmapFont,
+    MultiSizeGrayFont,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Icl, IclBuilder, IclOptions, IconSource};
@@ -58,10 +58,7 @@ fn text_font() -> BitmapFont {
 fn icl(icons: &[(u16, RgbImage)]) -> Icl {
     let mut builder = IclBuilder::new(IclOptions::default());
     for (id, image) in icons {
-        builder.insert(
-            *id,
-            IconSource::Image(DynamicImage::ImageRgb8(image.clone())),
-        );
+        builder.insert(*id, IconSource::Image(DynamicImage::ImageRgb8(image.clone())));
     }
     builder.build().unwrap()
 }
@@ -107,11 +104,7 @@ fn panel() -> DwinSet {
     }
     set.icls.insert(
         40,
-        icl(&[
-            (0, solid(20, 20, RED)),
-            (1, solid(20, 20, WHITE)),
-            (2, cut_out),
-        ]),
+        icl(&[(0, solid(20, 20, RED)), (1, solid(20, 20, WHITE)), (2, cut_out)]),
     );
     set.fonts.insert(0, multi_size_bitmap_font().into());
     set.fonts.insert(5, text_font().into());
@@ -215,21 +208,16 @@ fn panel() -> DwinSet {
         (25, 20, 0x35),
     ];
     for (x, y, code) in keys {
-        keyboard.touch.push(Touch::new(
-            Area::sized(x, y, 25, 20),
-            TouchAction::Basic(code),
-        ));
+        keyboard
+            .touch
+            .push(Touch::new(Area::sized(x, y, 25, 20), TouchAction::Basic(code)));
     }
     set
 }
 
 /// Whether `pixel` is `color`, give or take what JPEG does to it.
 fn near(pixel: &Rgb<u8>, color: Rgb<u8>) -> bool {
-    pixel
-        .0
-        .iter()
-        .zip(color.0)
-        .all(|(&a, b)| a.abs_diff(b) <= 20)
+    pixel.0.iter().zip(color.0).all(|(&a, b)| a.abs_diff(b) <= 20)
 }
 
 #[track_caller]
@@ -240,9 +228,7 @@ fn assert_near(fb: &RgbImage, x: u32, y: u32, color: Rgb<u8>) {
 
 /// The columns from `x` on, `len` of them, lit in `color` in row `y`.
 fn lit_columns(fb: &RgbImage, x: u32, len: u32, y: u32, color: Rgb<u8>) -> Vec<u32> {
-    (x..x + len)
-        .filter(|&x| *fb.get_pixel(x, y) == color)
-        .collect()
+    (x..x + len).filter(|&x| *fb.get_pixel(x, y) == color).collect()
 }
 
 fn notes(sim: &mut Sim) -> Vec<String> {
@@ -336,20 +322,14 @@ fn reports_what_it_does_not_answer() {
     assert_eq!(sim.take_tx(), data_frame(0x000F, &[0x6322]));
     assert_eq!(
         notes(&mut sim),
-        [
-            "dropped 3 bytes outside a frame",
-            "dropped 1 byte outside a frame"
-        ]
+        ["dropped 3 bytes outside a frame", "dropped 1 byte outside a frame"]
     );
     // The guide's register read, and a read longer than a frame.
     sim.feed(&hex!("5AA5 04 81 00 0A 04"));
     sim.feed(&hex!("5AA5 04 83 1000 7E"));
     assert!(sim.take_tx().is_empty());
     let notes = notes(&mut sim);
-    assert!(
-        notes[0].starts_with("0x81 register read is not simulated"),
-        "{notes:?}"
-    );
+    assert!(notes[0].starts_with("0x81 register read is not simulated"), "{notes:?}");
     assert!(notes[1].contains("one frame holds 125"), "{notes:?}");
 }
 
@@ -394,10 +374,10 @@ fn shows_the_pressed_page_while_pressed() {
 #[test]
 fn the_first_touch_control_listed_wins() {
     let mut set = panel();
-    set.controls.page_mut(0).touch.push(Touch::new(
-        Area::sized(130, 10, 30, 20),
-        KeyCode::new(0x1005, 9),
-    ));
+    set.controls
+        .page_mut(0)
+        .touch
+        .push(Touch::new(Area::sized(130, 10, 30, 20), KeyCode::new(0x1005, 9)));
     let mut sim = Sim::new(set);
     tap(&mut sim, 140, 20);
     assert_eq!(sim.vp().get(0x1000), 1);
@@ -459,20 +439,13 @@ fn runs_system_variables() {
     assert_eq!(sim.brightness(), 0x20);
     sim.write_vp(0x0014, &[7]).unwrap();
     assert_eq!(sim.vp().get(0x0014), 3);
-    assert!(
-        notes(&mut sim)
-            .iter()
-            .any(|n| n.contains("0x0014 is read-only"))
-    );
+    assert!(notes(&mut sim).iter().any(|n| n.contains("0x0014 is read-only")));
 
     // The RTC counts from where it was set.
     sim.set_rtc(1_569_928_333); // 2019-10-01 11:12:13
     sim.advance(Duration::from_secs(2));
     sim.feed(&hex!("5AA5 04 83 0010 04"));
-    assert_eq!(
-        sim.take_tx(),
-        data_frame(0x0010, &[0x130A, 0x0102, 0x0B0C, 0x0F00])
-    );
+    assert_eq!(sim.take_tx(), data_frame(0x0010, &[0x130A, 0x0102, 0x0B0C, 0x0F00]));
 
     // Reset: back to page 0 with VPs cleared.
     sim.write_vp(0x1000, &[1]).unwrap();
@@ -535,14 +508,8 @@ fn draws_solid_blocks_for_fonts_it_does_not_have() {
     );
     sim.write_vp(0x2000, &[0x4100]).unwrap(); // A
     let fb = sim.render();
-    assert_eq!(
-        lit_columns(&fb, 60, 20, 41, WHITE),
-        (60..68).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        lit_columns(&fb, 60, 20, 55, WHITE),
-        (60..68).collect::<Vec<_>>()
-    );
+    assert_eq!(lit_columns(&fb, 60, 20, 41, WHITE), (60..68).collect::<Vec<_>>());
+    assert_eq!(lit_columns(&fb, 60, 20, 55, WHITE), (60..68).collect::<Vec<_>>());
 
     // So does font 0 when the set has none, which is said once.
     let mut set = panel();
@@ -554,10 +521,7 @@ fn draws_solid_blocks_for_fonts_it_does_not_have() {
     let notes = notes(&mut sim);
     assert_eq!(notes.iter().filter(|n| n.contains("no font 0")).count(), 1);
     let fb = sim.render();
-    assert_eq!(
-        lit_columns(&fb, 10, 50, 45, WHITE),
-        (10..42).collect::<Vec<_>>()
-    );
+    assert_eq!(lit_columns(&fb, 10, 50, 45, WHITE), (10..42).collect::<Vec<_>>());
 }
 
 /// A multi-size gray font of size 8 in cells `w` × 16: like
@@ -594,10 +558,7 @@ fn draws_gray_fonts_0_by_size_in_their_cells() {
     // size, in a field of 5 characters, 40 px. Right-aligned, it ends where
     // the field does; centred, it starts by its 4 characters.
     set.fonts.insert(0, multi_size_gray_font(12).into());
-    for (align, columns) in [
-        (Align::Right, [2, 14, 26, 38]),
-        (Align::Center, [14, 26, 38, 50]),
-    ] {
+    for (align, columns) in [(Align::Right, [2, 14, 26, 38]), (Align::Center, [14, 26, 38, 50])] {
         if let Display::Data(data) = &mut set.controls.page_mut(0).display[1] {
             data.align = align;
         }
@@ -638,14 +599,8 @@ fn text_in_font_0_draws_solid_blocks() {
     );
     sim.write_vp(0x2000, &[0x3F00]).unwrap(); // ?
     let fb = sim.render();
-    assert_eq!(
-        lit_columns(&fb, 60, 10, 44, WHITE),
-        (60..68).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        lit_columns(&fb, 60, 10, 52, WHITE),
-        (60..68).collect::<Vec<_>>()
-    );
+    assert_eq!(lit_columns(&fb, 60, 10, 44, WHITE), (60..68).collect::<Vec<_>>());
+    assert_eq!(lit_columns(&fb, 60, 10, 52, WHITE), (60..68).collect::<Vec<_>>());
 }
 
 #[test]
@@ -675,10 +630,7 @@ fn numbers_read_other_fonts_at_their_size() {
     );
     sim.write_vp(0x1001, &[235]).unwrap();
     let fb = sim.render();
-    assert_eq!(
-        lit_columns(&fb, 10, 50, 41, WHITE),
-        (10..26).collect::<Vec<_>>()
-    );
+    assert_eq!(lit_columns(&fb, 10, 50, 41, WHITE), (10..26).collect::<Vec<_>>());
 }
 
 #[test]
@@ -763,10 +715,7 @@ fn reports_controls_it_does_not_run() {
         0,
         Touch {
             next_page: Some(1),
-            ..Touch::new(
-                Area::sized(0, 60, 40, 20),
-                TouchAction::Unknown(vec![0xFE, 0x02]),
-            )
+            ..Touch::new(Area::sized(0, 60, 40, 20), TouchAction::Unknown(vec![0xFE, 0x02]))
         },
     );
     let mut sim = Sim::new(set);
@@ -840,8 +789,7 @@ fn plays_clips_in_music_mode_and_reports_the_status() {
     assert_eq!(sim.vp().get(0x00A1), 0x4000); // stopped
 
     // 5A then WAE 61 in D2:D1; a volume over 0x40 plays at 100 %.
-    sim.write_vp(0x00A0, &[0x0001, 0x7000, 0x5A00, 0x3D00])
-        .unwrap();
+    sim.write_vp(0x00A0, &[0x0001, 0x7000, 0x5A00, 0x3D00]).unwrap();
     let Sound::Clip {
         wae,
         id,
@@ -856,11 +804,7 @@ fn plays_clips_in_music_mode_and_reports_the_status() {
 
     // No clip 9 in 61.wae, which 0x00A2 still selects.
     sim.write_vp(0x00A0, &[0x0901]).unwrap();
-    assert!(
-        notes(&mut sim)
-            .iter()
-            .any(|n| n == "no clip 9 in 61.wae to play")
-    );
+    assert!(notes(&mut sim).iter().any(|n| n == "no clip 9 in 61.wae to play"));
 
     // Touch sounds play voice IDs, which are not simulated: said once.
     tap(&mut sim, 140, 20);
@@ -895,10 +839,8 @@ fn gray_font() -> GrayFont {
     let mut font = GrayFont::new(4, 4, GrayEncoding::Unicode, Depth::Four);
     let a = GrayGlyph::from_fn(3, 4, 4, |x, _| [255, 136, 255, 0][usize::from(x)]);
     font.insert(u16::from(b'A'), GrayChar::Glyph(a)).unwrap();
-    font.insert(u16::from(b' '), GrayChar::Space { width: 2 })
-        .unwrap();
-    font.insert(0x0D, GrayChar::CarriageReturn { width: 4 })
-        .unwrap();
+    font.insert(u16::from(b' '), GrayChar::Space { width: 2 }).unwrap();
+    font.insert(0x0D, GrayChar::CarriageReturn { width: 4 }).unwrap();
     font.insert(0x0A, GrayChar::LineFeed { width: 4 }).unwrap();
     font
 }
@@ -977,8 +919,7 @@ fn gray_text_feeds_and_returns_like_a_typewriter() {
     assert_near(&fb, 60, 70, NAVY);
     assert_near(&fb, 64, 70, WHITE);
     // Two spaces, a carriage return, A: back to the start of the line.
-    sim.write_vp(0x3000, &[0x0020, 0x0020, 0x000D, 0x0041])
-        .unwrap();
+    sim.write_vp(0x3000, &[0x0020, 0x0020, 0x000D, 0x0041]).unwrap();
     let fb = sim.render();
     assert_near(&fb, 60, 64, WHITE);
 
@@ -1021,10 +962,7 @@ fn gray_text_draws_nothing_with_right_aligned_or_8_bit_fonts() {
 #[test]
 fn gray_text_without_a_gray_font_draws_its_box_solid() {
     // Font 5 is the set's bitmap font.
-    let mut sim = Sim::new(gray_panel(GrayTextVar {
-        font: 5,
-        ..gray_text()
-    }));
+    let mut sim = Sim::new(gray_panel(GrayTextVar { font: 5, ..gray_text() }));
     assert_eq!(
         notes(&mut sim),
         [
@@ -1036,8 +974,5 @@ fn gray_text_without_a_gray_font_draws_its_box_solid() {
     assert_near(&sim.render(), 60, 64, NAVY);
     sim.write_vp(0x3000, &[0x0041]).unwrap();
     let fb = sim.render();
-    assert_eq!(
-        lit_columns(&fb, 50, 80, 83, WHITE),
-        (60..120).collect::<Vec<_>>()
-    );
+    assert_eq!(lit_columns(&fb, 50, 80, 83, WHITE), (60..120).collect::<Vec<_>>());
 }

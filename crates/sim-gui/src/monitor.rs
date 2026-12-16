@@ -102,9 +102,7 @@ impl Monitor {
 impl fmt::Debug for Monitor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let waiting = self.0.state.lock().activity.len();
-        f.debug_struct("Monitor")
-            .field("waiting", &waiting)
-            .finish()
+        f.debug_struct("Monitor").field("waiting", &waiting).finish()
     }
 }
 
@@ -134,10 +132,7 @@ mod tests {
         let (monitor, queue) = Monitor::new();
         queue.extend([bytes(1)]);
         queue.close();
-        assert_eq!(
-            monitor.recv().unwrap().kind,
-            ActivityKind::FromHost(vec![1])
-        );
+        assert_eq!(monitor.recv().unwrap().kind, ActivityKind::FromHost(vec![1]));
         assert_eq!(monitor.recv(), None);
     }
 }

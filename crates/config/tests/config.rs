@@ -1,8 +1,6 @@
 use std::assert_matches;
 
-use degus_config::{
-    Audio, Buzzer, ClockOut, Config, Error, FILE_LEN, Lcd, NandSize, Rotation, TouchPanel,
-};
+use degus_config::{Audio, Buzzer, ClockOut, Config, Error, FILE_LEN, Lcd, NandSize, Rotation, TouchPanel};
 use hex_literal::hex;
 
 /// `bytes`, zero-padded to a built file's length.
@@ -195,10 +193,7 @@ fn reads_what_it_writes() {
         Config::default(),
         every_block(),
         Config {
-            clock_out: Some(ClockOut {
-                enabled: true,
-                div: 1,
-            }),
+            clock_out: Some(ClockOut { enabled: true, div: 1 }),
             nand_flash: Some(NandSize::Gbit1),
             rotation: Rotation::Deg90,
             sysclk_adjust: Some(2),
@@ -233,10 +228,7 @@ fn reads_short_files_from_dwins_tools() {
     // DWIN's tools mark the SD folder block `5A 5A`.
     let mut file = Config::default().to_bytes().unwrap();
     file[0x40..0x46].copy_from_slice(&hex!("5a5a 03 414243"));
-    assert_eq!(
-        Config::from_bytes(&file).unwrap().sd_folder.as_deref(),
-        Some("ABC")
-    );
+    assert_eq!(Config::from_bytes(&file).unwrap().sd_folder.as_deref(), Some("ABC"));
 }
 
 #[test]

@@ -1,9 +1,7 @@
 use std::assert_matches;
 
 use crc::{CRC_16_MODBUS, Crc};
-use degus_icl::{
-    Chip, Error, Icl, IclBuilder, IclOptions, IconSource, OversizePolicy, Subsampling,
-};
+use degus_icl::{Chip, Error, Icl, IclBuilder, IclOptions, IconSource, OversizePolicy, Subsampling};
 use image::{DynamicImage, Rgb, RgbImage, Rgba, RgbaImage};
 
 fn gradient(width: u32, height: u32) -> DynamicImage {
@@ -25,11 +23,7 @@ fn noise(width: u32, height: u32, seed: u32) -> DynamicImage {
 }
 
 fn mean_abs_diff(a: &RgbImage, b: &RgbImage) -> f64 {
-    let total: u64 = a
-        .iter()
-        .zip(b.iter())
-        .map(|(x, y)| u64::from(x.abs_diff(*y)))
-        .sum();
+    let total: u64 = a.iter().zip(b.iter()).map(|(x, y)| u64::from(x.abs_diff(*y))).sum();
     total as f64 / a.len() as f64
 }
 
@@ -57,10 +51,7 @@ impl Record<'_> {
     /// require.
     fn jpeg(&self) -> Vec<u8> {
         let (header, stream) = self.payload.split_at(self.header_len);
-        let sos = header
-            .array_windows()
-            .rposition(|&w| w == [0xFF, 0xDA])
-            .unwrap();
+        let sos = header.array_windows().rposition(|&w| w == [0xFF, 0xDA]).unwrap();
         let used = 6 + 2 * usize::from(header[sos + 4]);
         let end = stream.iter().rposition(|&b| b != 0).unwrap() + 1;
         let mut jpeg = header[..sos + 2].to_vec();
@@ -124,11 +115,7 @@ fn builds_icl_with_id_gaps() {
             subsampling,
             ..IclOptions::default()
         });
-        let sources = [
-            (0, gradient(64, 48)),
-            (3, gradient(17, 9)),
-            (7, gradient(1, 1)),
-        ];
+        let sources = [(0, gradient(64, 48)), (3, gradient(17, 9)), (7, gradient(1, 1))];
         for (id, image) in &sources {
             builder.insert(*id, IconSource::Image(image.clone()));
         }
@@ -172,12 +159,7 @@ fn blends_transparency_onto_background() {
 fn passthrough_keeps_compatible_jpegs() {
     let mut jpeg = Vec::new();
     jpeg_encoder::Encoder::new(&mut jpeg, 60)
-        .encode(
-            &gradient(40, 30).to_rgb8(),
-            40,
-            30,
-            jpeg_encoder::ColorType::Rgb,
-        )
+        .encode(&gradient(40, 30).to_rgb8(), 40, 30, jpeg_encoder::ColorType::Rgb)
         .unwrap();
 
     let build = |jpeg: &[u8], passthrough_jpeg| {
@@ -240,19 +222,11 @@ fn records_stay_within_16mb_flash_banks() {
     for record in records(&bytes).1 {
         let start = base + record.offset;
         let last = start + 10 + record.payload.len() - 1;
-        assert_eq!(
-            start / bank,
-            last / bank,
-            "icon {} straddles a bank",
-            record.id
-        );
+        assert_eq!(start / bank, last / bank, "icon {} straddles a bank", record.id);
         padded |= start % bank == 0;
         record.decode();
     }
-    assert!(
-        padded,
-        "test images should force one record onto the boundary"
-    );
+    assert!(padded, "test images should force one record onto the boundary");
     // Elsewhere, the same icons need no padding.
     let unpadded = icl.to_bytes(32).unwrap();
     assert!(unpadded.len() < bytes.len());
@@ -261,9 +235,7 @@ fn records_stay_within_16mb_flash_banks() {
 #[test]
 fn encoded_sources_are_decoded() {
     let mut png = std::io::Cursor::new(Vec::new());
-    gradient(12, 8)
-        .write_to(&mut png, image::ImageFormat::Png)
-        .unwrap();
+    gradient(12, 8).write_to(&mut png, image::ImageFormat::Png).unwrap();
 
     let mut builder = IclBuilder::new(IclOptions::default());
     builder.insert(5, IconSource::Encoded(png.into_inner()));
@@ -333,10 +305,7 @@ fn rejects_what_it_cannot_read() {
     assert_matches!(changed(5, b'2'), Err(Error::NotIcl));
     assert_matches!(changed(12, 3), Err(Error::Version(3)));
     assert_matches!(changed(15, 1), Err(Error::Encrypted(1)));
-    assert_matches!(
-        Icl::from_bytes(&bytes[..bytes.len() - 4]),
-        Err(Error::Damaged(_))
-    );
+    assert_matches!(Icl::from_bytes(&bytes[..bytes.len() - 4]), Err(Error::Damaged(_)));
     let mut inside_header = bytes.clone();
     inside_header[8..12].copy_from_slice(&0u32.to_be_bytes());
     assert_matches!(Icl::from_bytes(&inside_header), Err(Error::Damaged(_)));

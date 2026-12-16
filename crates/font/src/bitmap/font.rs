@@ -122,11 +122,7 @@ impl BitmapFont {
             .chunks(len)
             .map(|rows| BitmapGlyph::from_rows(width, height, rows))
             .collect::<Result<_>>()?;
-        Ok(Self {
-            width,
-            height,
-            glyphs,
-        })
+        Ok(Self { width, height, glyphs })
     }
 
     /// Writes the font's file.

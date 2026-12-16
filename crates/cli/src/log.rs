@@ -68,12 +68,7 @@ pub(crate) struct Log {
 
 impl Log {
     /// Times lines from `start`, and reads frames with `crc`.
-    pub fn new(
-        start: Instant,
-        monitor: Monitor,
-        notices: Receiver<LogLine>,
-        crc: Option<Crc>,
-    ) -> Self {
+    pub fn new(start: Instant, monitor: Monitor, notices: Receiver<LogLine>, crc: Option<Crc>) -> Self {
         Self {
             start,
             lines: VecDeque::new(),
@@ -350,8 +345,7 @@ mod tests {
             .send(LogLine::now(LogKind::Event, "host connected: test"))
             .unwrap();
         let mut uart = sim.uart();
-        std::io::Write::write_all(&mut uart, &[0x5A, 0xA5, 0x05, 0x82, 0x10, 0x00, 0x00, 0x07])
-            .unwrap();
+        std::io::Write::write_all(&mut uart, &[0x5A, 0xA5, 0x05, 0x82, 0x10, 0x00, 0x00, 0x07]).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while log.lines.len() < 3 && Instant::now() < deadline {
             log.pull();
@@ -361,12 +355,7 @@ mod tests {
         let texts: Vec<&str> = log.lines.iter().map(|line| line.text.as_str()).collect();
         assert_eq!(
             texts,
-            [
-                "host connected: test",
-                "write 0x1000 0007",
-                "ack",
-                "from the window"
-            ]
+            ["host connected: test", "write 0x1000 0007", "ack", "from the window"]
         );
     }
 }

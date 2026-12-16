@@ -1,10 +1,9 @@
 use std::assert_matches;
 
 use degus_controls::{
-    Align, Area, BarDataType, BarDirection, Controls, CursorColor, DataInput, DataType, DataVar,
-    Display, Encoding, Error, GrayTextVar, IconVar, InputDataType, KeyCode, KeyTarget, Keyboard,
-    LayerMode, MAX_SCALE, PageControls, Point, ProgressBar, Spacing, TextAlign, TextVar, Touch,
-    TouchAction, VerticalAlign, key,
+    Align, Area, BarDataType, BarDirection, Controls, CursorColor, DataInput, DataType, DataVar, Display, Encoding,
+    Error, GrayTextVar, IconVar, InputDataType, KeyCode, KeyTarget, Keyboard, LayerMode, MAX_SCALE, PageControls,
+    Point, ProgressBar, Spacing, TextAlign, TextVar, Touch, TouchAction, VerticalAlign, key,
 };
 use hex_literal::hex;
 
@@ -26,10 +25,10 @@ fn record(file: &[u8], offset: usize) -> &[u8] {
 #[test]
 fn key_code_touch_matches_editor_output() {
     let mut controls = Controls::new();
-    controls.page_mut(0).touch.push(Touch::new(
-        Area::new(1648, 848, 1798, 998),
-        KeyCode::new(0xBA00, 2),
-    ));
+    controls
+        .page_mut(0)
+        .touch
+        .push(Touch::new(Area::new(1648, 848, 1798, 998), KeyCode::new(0xBA00, 2)));
     let touch = controls.to_bytes().unwrap().touch;
     assert_eq!(
         touch,
@@ -69,13 +68,10 @@ fn data_input_and_key_records_follow_the_editor_layout() {
             ..DataInput::default()
         },
     ));
-    page.touch.push(Touch::new(
-        Area::new(10, 400, 60, 450),
-        TouchAction::Basic(0x0031),
-    ));
-    // A new editor control, except that it is not masked.
     page.touch
-        .push(Touch::new(Area::default(), DataInput::default()));
+        .push(Touch::new(Area::new(10, 400, 60, 450), TouchAction::Basic(0x0031)));
+    // A new editor control, except that it is not masked.
+    page.touch.push(Touch::new(Area::default(), DataInput::default()));
     let touch = controls.to_bytes().unwrap().touch;
 
     assert_eq!(
@@ -552,13 +548,7 @@ fn rejects_what_the_files_cannot_hold() {
             display: (0..256).map(icon).collect(),
         },
     );
-    assert_matches!(
-        controls.to_bytes(),
-        Err(Error::TooManyDisplays {
-            page: 1,
-            count: 256
-        })
-    );
+    assert_matches!(controls.to_bytes(), Err(Error::TooManyDisplays { page: 1, count: 256 }));
 
     for unit in ["twelve bytes", "°C"] {
         let mut controls = Controls::new();
@@ -569,14 +559,7 @@ fn rejects_what_the_files_cannot_hold() {
             }
             .into(),
         );
-        assert_matches!(
-            controls.to_bytes(),
-            Err(Error::Unit {
-                page: 2,
-                index: 0,
-                ..
-            })
-        );
+        assert_matches!(controls.to_bytes(), Err(Error::Unit { page: 2, index: 0, .. }));
     }
 
     let mut controls = Controls::new();
@@ -686,10 +669,7 @@ fn reads_editor_output() {
     let controls = Controls::from_bytes(&touch, &no_displays()).unwrap();
     assert_eq!(
         controls.get(0).unwrap().touch,
-        [Touch::new(
-            Area::new(1648, 848, 1798, 998),
-            KeyCode::new(0xBA00, 2)
-        )]
+        [Touch::new(Area::new(1648, 848, 1798, 998), KeyCode::new(0xBA00, 2))]
     );
 }
 
@@ -702,10 +682,8 @@ fn keeps_controls_it_does_not_model() {
     bit_button[..2].copy_from_slice(&[0xFE, 0x0D]);
     bit_button[2] = 0xFE;
     bit_button[3..7].copy_from_slice(&[0x12, 0x34, 0x00, 0x03]);
-    page.touch.push(Touch::new(
-        Area::sized(0, 0, 40, 40),
-        TouchAction::Unknown(bit_button),
-    ));
+    page.touch
+        .push(Touch::new(Area::sized(0, 0, 40, 40), TouchAction::Unknown(bit_button)));
     // An "RTC display" (5A 12), and a progress bar shown in a popup menu,
     // which ProgressBar cannot say.
     let mut rtc = [0; 32];
@@ -806,9 +784,6 @@ fn rejects_files_it_cannot_read() {
             .page_mut(2)
             .touch
             .push(Touch::new(Area::default(), TouchAction::Unknown(rest)));
-        assert_matches!(
-            controls.to_bytes(),
-            Err(Error::UnknownTouch { page: 2, index: 0 })
-        );
+        assert_matches!(controls.to_bytes(), Err(Error::UnknownTouch { page: 2, index: 0 }));
     }
 }

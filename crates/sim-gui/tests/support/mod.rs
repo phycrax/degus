@@ -170,10 +170,7 @@ impl Host {
 
     /// Whether a frame comes within `within`.
     pub fn quiet(&self, within: Duration) -> bool {
-        matches!(
-            self.frames.recv_timeout(within),
-            Err(RecvTimeoutError::Timeout)
-        )
+        matches!(self.frames.recv_timeout(within), Err(RecvTimeoutError::Timeout))
     }
 
     /// Whether reading returns 0 within `within`, after any frames.
@@ -193,10 +190,7 @@ impl Host {
 pub fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = std::time::Instant::now() + WAIT;
     while !done() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{what}: not within {WAIT:?}"
-        );
+        assert!(std::time::Instant::now() < deadline, "{what}: not within {WAIT:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }

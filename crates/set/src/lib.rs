@@ -48,13 +48,12 @@ mod file;
 mod reads;
 mod set;
 
+pub use check::{Diagnostic, Location, Severity};
 pub use degus_config as config;
 pub use degus_controls as controls;
 pub use degus_font as font;
 pub use degus_icl as icl;
 pub use degus_wae as wae;
-
-pub use check::{Diagnostic, Location, Severity};
 pub use error::{Error, Result};
 pub use file::{CHECK_FILE, CONFIG_FILE, DISPLAY_FILE, FONT0_FILE, File, TOUCH_FILE};
 pub use reads::FontRead;

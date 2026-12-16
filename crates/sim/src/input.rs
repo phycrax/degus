@@ -32,10 +32,7 @@ impl InputSession {
     }
 
     fn signed(&self) -> bool {
-        !matches!(
-            self.control.data_type,
-            InputDataType::HighByte | InputDataType::LowByte
-        )
+        !matches!(self.control.data_type, InputDataType::HighByte | InputDataType::LowByte)
     }
 
     fn key(&mut self, code: u16) -> KeyOutcome {
@@ -115,9 +112,10 @@ impl Sim {
         let control = session.control.clone();
         let typed = session.text.clone();
         let write = parse_input(&typed, control.decimal_digits).and_then(|value| {
-            let allowed = control.limits.as_ref().is_none_or(|limits| {
-                (i128::from(*limits.start())..=i128::from(*limits.end())).contains(&value)
-            });
+            let allowed = control
+                .limits
+                .as_ref()
+                .is_none_or(|limits| (i128::from(*limits.start())..=i128::from(*limits.end())).contains(&value));
             if allowed {
                 input_write(value, control.data_type, control.decimal_digits)
             } else {
@@ -127,10 +125,7 @@ impl Sim {
         self.end_input();
         let Some(write) = write else {
             if !typed.is_empty() {
-                self.note(format!(
-                    "input {typed:?} for VP {:#06X} rejected",
-                    control.vp
-                ));
+                self.note(format!("input {typed:?} for VP {:#06X} rejected", control.vp));
             }
             return;
         };

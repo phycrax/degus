@@ -4,12 +4,12 @@ use std::path::PathBuf;
 
 use degus_set::config::{Config, Lcd, NandSize};
 use degus_set::controls::{
-    Align, Area, DataInput, DataType, DataVar, Encoding, GrayTextVar, IconVar, KeyCode, KeyTarget,
-    Keyboard, Point, ProgressBar, TextAlign, TextVar, Touch, TouchAction, key,
+    Align, Area, DataInput, DataType, DataVar, Encoding, GrayTextVar, IconVar, KeyCode, KeyTarget, Keyboard, Point,
+    ProgressBar, TextAlign, TextVar, Touch, TouchAction, key,
 };
 use degus_set::font::{
-    BitmapFont, BitmapGlyph, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph,
-    MultiSizeBitmapFont, MultiSizeGrayFont,
+    BitmapFont, BitmapGlyph, Depth, GlyphAlign, GrayChar, GrayEncoding, GrayFont, GrayGlyph, MultiSizeBitmapFont,
+    MultiSizeGrayFont,
 };
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
 use degus_set::icl::{Chip, Icl, IclBuilder, IclOptions, IconSource};
@@ -64,10 +64,8 @@ fn panel() -> DwinSet {
     set.fonts.insert(0, multi_size_bitmap_font().into());
 
     let home = set.controls.page_mut(0);
-    home.touch.push(Touch::new(
-        Area::sized(300, 200, 120, 60),
-        KeyCode::new(0x1000, 1),
-    ));
+    home.touch
+        .push(Touch::new(Area::sized(300, 200, 120, 60), KeyCode::new(0x1000, 1)));
     home.touch.push(Touch {
         next_page: Some(1),
         ..Touch::new(Area::sized(680, 20, 100, 60), TouchAction::Basic(key::NONE))
@@ -94,10 +92,9 @@ fn panel() -> DwinSet {
         },
     ));
     for (i, code) in (0u16..).zip([key::digit(1), key::digit(2), key::ENTER]) {
-        settings.touch.push(Touch::new(
-            Area::sized(i * 100, 400, 100, 80),
-            TouchAction::Basic(code),
-        ));
+        settings
+            .touch
+            .push(Touch::new(Area::sized(i * 100, 400, 100, 80), TouchAction::Basic(code)));
     }
     set
 }
@@ -165,10 +162,10 @@ fn writes_the_folder_in_flash_order() {
 fn write_refuses_a_set_with_errors() {
     let dir = temp_dir("write_refuses_a_set_with_errors");
     let mut set = panel();
-    set.controls.page_mut(0).touch.push(Touch::new(
-        Area::sized(750, 0, 100, 50),
-        KeyCode::new(0x1001, 1),
-    ));
+    set.controls
+        .page_mut(0)
+        .touch
+        .push(Touch::new(Area::sized(750, 0, 100, 50), KeyCode::new(0x1001, 1)));
     let error = set.write(&dir).unwrap_err();
     assert_matches!(&error, Error::Check(diagnostics) if diagnostics.len() == 1);
     assert_eq!(
@@ -186,10 +183,8 @@ fn reports_controls_off_the_screen() {
     let mut set = panel();
     set.fonts.insert(12, BitmapFont::new(8, 8, 128).into());
     let home = set.controls.page_mut(0);
-    home.touch.push(Touch::new(
-        Area::new(10, 10, 10, 50),
-        KeyCode::new(0x1001, 1),
-    ));
+    home.touch
+        .push(Touch::new(Area::new(10, 10, 10, 50), KeyCode::new(0x1001, 1)));
     home.touch.push(Touch::new(
         Area::sized(0, 0, 100, 100),
         DataInput {
@@ -396,8 +391,7 @@ fn checks_files_against_the_end_of_flash() {
     assert_eq!(check(&set), Vec::<String>::new());
     set.to_files().unwrap();
 
-    set.files
-        .insert("63_last.bin".into(), vec![0; 256 * 1024 + 1]);
+    set.files.insert("63_last.bin".into(), vec![0; 256 * 1024 + 1]);
     set.files.insert("70_far.bin".into(), vec![1]);
     assert_eq!(
         check(&set),
@@ -541,8 +535,7 @@ fn checks_icons_against_the_chip_and_the_screen() {
     assert_eq!(diagnostics.len(), 4, "{diagnostics:#?}");
     assert!(
         diagnostics[0].starts_with("error: 32.icl, icon 0: is a ")
-            && diagnostics[0]
-                .ends_with("-byte JPEG, over the 0 bytes the device's chip takes per icon"),
+            && diagnostics[0].ends_with("-byte JPEG, over the 0 bytes the device's chip takes per icon"),
         "{}",
         diagnostics[0]
     );
@@ -590,10 +583,7 @@ fn reads_files_as_the_display_does() {
     assert_eq!(read.icls, set.icls);
     assert_eq!(read.fonts, set.fonts);
     // ICL numbers are bytes, so 300.icl stays a plain file.
-    assert_eq!(
-        read.files.keys().collect::<Vec<_>>(),
-        ["22_Config.bin", "300.icl"]
-    );
+    assert_eq!(read.files.keys().collect::<Vec<_>>(), ["22_Config.bin", "300.icl"]);
 
     // Without file 13, the pages have no touch controls.
     let files = set
@@ -639,10 +629,7 @@ fn reads_font_0_by_its_number_and_length() {
         File::new("0_DWIN_ASC.HZK", font.to_bytes()),
         File::new("0.bin", vec![1]),
     ];
-    assert_matches!(
-        DwinSet::from_files(two, device),
-        Err(Error::Duplicate { .. })
-    );
+    assert_matches!(DwinSet::from_files(two, device), Err(Error::Duplicate { .. }));
 }
 
 #[test]
@@ -737,10 +724,8 @@ fn checks_controls_against_their_bitmap_fonts() {
     // One-byte text reads it at font_width x font_height. Two-byte text
     // reads its ASCII from the multi-size bitmap font at file 0 instead,
     // whatever its ascii_font.
-    home.display
-        .push(text(Encoding::Ascii, 0, 15, 16, 32).into());
-    home.display
-        .push(text(Encoding::Ascii, 0, 16, 16, 32).into());
+    home.display.push(text(Encoding::Ascii, 0, 15, 16, 32).into());
+    home.display.push(text(Encoding::Ascii, 0, 16, 16, 32).into());
     home.display.push(text(Encoding::Gbk, 16, 5, 16, 16).into());
     home.display.push(text(Encoding::Gbk, 15, 5, 16, 16).into());
 
@@ -790,10 +775,7 @@ fn reads_bitmap_fonts_by_their_names() {
 
     // Written under a name that gives the glyph size, and read back by it.
     let files = set.to_files().unwrap();
-    let file = files
-        .iter()
-        .find(|file| file.name == "15_16x32.bin")
-        .unwrap();
+    let file = files.iter().find(|file| file.name == "15_16x32.bin").unwrap();
     assert_eq!(file.bytes, font.to_bytes());
     let read = DwinSet::from_files(files, device).unwrap();
     assert_eq!(read.fonts, set.fonts);
@@ -812,10 +794,7 @@ fn reads_bitmap_fonts_by_their_names() {
         File::new("15_16x32.bin", vec![0; 64]),
         File::new("15_8x16.bin", vec![0; 16]),
     ];
-    assert_matches!(
-        DwinSet::from_files(two, device),
-        Err(Error::Duplicate { .. })
-    );
+    assert_matches!(DwinSet::from_files(two, device), Err(Error::Duplicate { .. }));
 
     // Other names stay plain files.
     let read = DwinSet::from_files([File::new("15_font.bin", vec![0; 64])], device).unwrap();
@@ -887,22 +866,13 @@ fn font_0_takes_files_0_to_11() {
 #[test]
 fn rejects_files_that_do_not_read() {
     let device = Device::new(SCREEN);
-    let duplicate = DwinSet::from_files(
-        [File::new("32.icl", vec![]), File::new("32_x.ICL", vec![])],
-        device,
-    );
+    let duplicate = DwinSet::from_files([File::new("32.icl", vec![]), File::new("32_x.ICL", vec![])], device);
     assert_matches!(
         duplicate,
         Err(Error::Duplicate { first, second }) if first == "32.icl" && second == "32_x.ICL"
     );
-    let configs = [
-        File::new("T5LCFG.CFG", vec![]),
-        File::new("t5lcfg2.cfg", vec![]),
-    ];
-    assert_matches!(
-        DwinSet::from_files(configs, device),
-        Err(Error::Duplicate { .. })
-    );
+    let configs = [File::new("T5LCFG.CFG", vec![]), File::new("t5lcfg2.cfg", vec![])];
+    assert_matches!(DwinSet::from_files(configs, device), Err(Error::Duplicate { .. }));
     assert_matches!(
         DwinSet::from_files([File::new("40.icl", b"DGUS_2".to_vec())], device),
         Err(Error::Icl { file: 40, .. })
@@ -922,8 +892,7 @@ fn gray_font() -> GrayFont {
     let mut font = GrayFont::new(4, 4, GrayEncoding::Unicode, Depth::Four);
     let zero = GrayGlyph::from_fn(3, 4, 4, |x, y| if x < 3 && y > 0 { 255 } else { 0 });
     font.insert(u16::from(b'0'), GrayChar::Glyph(zero)).unwrap();
-    font.insert(u16::from(b' '), GrayChar::Space { width: 2 })
-        .unwrap();
+    font.insert(u16::from(b' '), GrayChar::Space { width: 2 }).unwrap();
     font
 }
 
@@ -977,10 +946,7 @@ fn reads_and_writes_gray_fonts() {
 fn rejects_gray_fonts_that_do_not_read() {
     let device = Device::new(SCREEN);
     let font = gray_font().to_bytes(24).unwrap();
-    let two = [
-        File::new("24_a.bin", font.clone()),
-        File::new("24_b.dzk", font.clone()),
-    ];
+    let two = [File::new("24_a.bin", font.clone()), File::new("24_b.dzk", font.clone())];
     assert_matches!(
         DwinSet::from_files(two, device),
         Err(Error::Duplicate { first, second }) if first == "24_a.bin" && second == "24_b.dzk"
@@ -1035,15 +1001,9 @@ fn reads_and_writes_gray_fonts_0_at_any_number() {
     // A multi-size bitmap font and a gray one are both file 0.
     let two = [
         File::new("0_DWIN_ASC.HZK", multi_size_bitmap_font().to_bytes()),
-        File::new(
-            "0_gray_sizes.bin",
-            multi_size_gray_font().to_bytes(0).unwrap(),
-        ),
+        File::new("0_gray_sizes.bin", multi_size_gray_font().to_bytes(0).unwrap()),
     ];
-    assert_matches!(
-        DwinSet::from_files(two, device),
-        Err(Error::Duplicate { .. })
-    );
+    assert_matches!(DwinSet::from_files(two, device), Err(Error::Duplicate { .. }));
 
     // A damaged one, and an 8-bit one, which panels draw broken.
     let good = multi_size_gray_font().to_bytes(0).unwrap();
@@ -1102,12 +1062,9 @@ fn checks_controls_against_gray_fonts_0() {
     home.display.push(number(0, 12, Align::Left).into());
     // 4-7: one-byte text reads its ascii_font by half its font height,
     // whatever its font, and draws no line taller than its box.
-    home.display
-        .push(text(Encoding::Ascii, 0, 5, (16, 32), 40).into());
-    home.display
-        .push(text(Encoding::Ascii, 0, 5, (12, 24), 40).into());
-    home.display
-        .push(text(Encoding::Ascii, 0, 5, (8, 16), 10).into());
+    home.display.push(text(Encoding::Ascii, 0, 5, (16, 32), 40).into());
+    home.display.push(text(Encoding::Ascii, 0, 5, (12, 24), 40).into());
+    home.display.push(text(Encoding::Ascii, 0, 5, (8, 16), 10).into());
     home.display.push(
         TextVar {
             align: TextAlign::Center,
@@ -1117,17 +1074,14 @@ fn checks_controls_against_gray_fonts_0() {
     );
     // 8-9: Unicode text reads its font as glyphs of one size; two-byte
     // text its ASCII by half its font height.
-    home.display
-        .push(text(Encoding::Unicode, 0, 23, (16, 16), 40).into());
-    home.display
-        .push(text(Encoding::Gbk, 0, 5, (24, 24), 40).into());
+    home.display.push(text(Encoding::Unicode, 0, 23, (16, 16), 40).into());
+    home.display.push(text(Encoding::Gbk, 0, 5, (24, 24), 40).into());
     // 10-11: cells wider than the size, and a gray text.
     home.display.push(number(23, 16, Align::Right).into());
     home.display.push(gray_text(0).into());
     // 12: two-byte text whose ascii_font is no multi-size gray font reads
     // file 0 as a multi-size bitmap font, whatever file 0 holds.
-    home.display
-        .push(text(Encoding::Gbk, 5, 5, (24, 24), 40).into());
+    home.display.push(text(Encoding::Gbk, 5, 5, (24, 24), 40).into());
 
     assert_eq!(
         check(&set),
@@ -1167,10 +1121,8 @@ fn checks_the_fonts_of_gray_texts() {
     set.files.insert("26_dwin_gray.bin".into(), vec![0; 10]);
     // Panels draw nothing with an 8-bit gray font, or one whose glyphs
     // align right.
-    set.fonts.insert(
-        33,
-        GrayFont::new(8, 8, GrayEncoding::Unicode, Depth::Eight).into(),
-    );
+    set.fonts
+        .insert(33, GrayFont::new(8, 8, GrayEncoding::Unicode, Depth::Eight).into());
     let mut right = gray_font();
     right.align = GlyphAlign::Right;
     set.fonts.insert(34, right.into());
@@ -1234,10 +1186,7 @@ fn checks_the_fonts_of_gray_texts() {
          panels draw nothing",
     ];
     for line in expected {
-        assert!(
-            diagnostics.contains(&line.to_owned()),
-            "{line}\n{diagnostics:#?}"
-        );
+        assert!(diagnostics.contains(&line.to_owned()), "{line}\n{diagnostics:#?}");
     }
 
     let mut too_large = panel();
@@ -1271,11 +1220,7 @@ fn gray_fonts_take_their_flash() {
     at_zero.fonts.insert(0, gray_font().into());
     let line = "error: font 0: file 0 is font 0's, which numbers and text read by size or width: \
                 give the font another number";
-    assert!(
-        check(&at_zero).contains(&line.to_owned()),
-        "{:#?}",
-        check(&at_zero)
-    );
+    assert!(check(&at_zero).contains(&line.to_owned()), "{:#?}", check(&at_zero));
 }
 
 #[test]
@@ -1306,10 +1251,7 @@ fn checks_sizes_that_share_glyphs() {
     // It writes no bigger than the sizes it holds.
     let files = set.to_files().unwrap();
     let font0 = files.iter().find(|f| f.name == "0_gray_sizes.bin").unwrap();
-    assert_eq!(
-        font0.bytes.len(),
-        multi_size_gray_font().to_bytes(0).unwrap().len()
-    );
+    assert_eq!(font0.bytes.len(), multi_size_gray_font().to_bytes(0).unwrap().len());
 }
 
 /// CRC-32 as zlib computes it, bit by bit.
@@ -1318,11 +1260,7 @@ fn crc32(bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= u32::from(byte);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                crc >> 1 ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
+            crc = if crc & 1 == 1 { crc >> 1 ^ 0xEDB8_8320 } else { crc >> 1 };
         }
     }
     !crc
@@ -1384,10 +1322,7 @@ fn the_download_check_pads_files_and_lists_them() {
     assert!(check[0x12..0x50].iter().all(|&b| b == 0));
     let slots = |name: &str| file(name).len() / (256 * 1024);
     let entries = [0, 13, 14, 22, 32, 40, 48].map(|id| {
-        let name = names
-            .iter()
-            .find(|n| n.starts_with(&format!("{id}")))
-            .unwrap();
+        let name = names.iter().find(|n| n.starts_with(&format!("{id}"))).unwrap();
         [id as u8, slots(name) as u8]
     });
     assert_eq!(entries[0], [0, 12], "font 0 takes files 0 to 11");
@@ -1427,8 +1362,8 @@ fn the_download_check_lists_dwin_s_sample_as_dwin_does() {
     sample[..4].copy_from_slice(b"CRC\x10");
     sample[0x0F] = 0x5A;
     sample[0x50..0x64].copy_from_slice(&[
-        0x00, 0x01, 0x0C, 0x01, 0x0D, 0x01, 0x0E, 0x01, 0x16, 0x01, 0x1B, 0x01, 0x1C, 0x03, 0x20,
-        0x0C, 0x37, 0x06, 0x3F, 0x01,
+        0x00, 0x01, 0x0C, 0x01, 0x0D, 0x01, 0x0E, 0x01, 0x16, 0x01, 0x1B, 0x01, 0x1C, 0x03, 0x20, 0x0C, 0x37, 0x06,
+        0x3F, 0x01,
     ]);
     // The CRC is the set's own.
     sample[4..8].copy_from_slice(&check[4..8]);

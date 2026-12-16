@@ -49,10 +49,7 @@ impl<'a> Mark<'a> {
         let solid = Mark::Solid { w, h };
         match read {
             FontRead::MultiSizeGray { file, size } => {
-                let Some(sized) = set
-                    .multi_size_gray_font(file)
-                    .and_then(|font| font.size(size))
-                else {
+                let Some(sized) = set.multi_size_gray_font(file).and_then(|font| font.size(size)) else {
                     return solid;
                 };
                 match u16::try_from(code).ok().and_then(|code| sized.get(code)) {
@@ -66,11 +63,7 @@ impl<'a> Mark<'a> {
                 .zip(u8::try_from(code).ok())
                 .and_then(|(font0, code)| font0.glyph(width, code))
                 .map_or(solid, Mark::Glyph),
-            FontRead::Bitmap {
-                file,
-                width,
-                height,
-            } => set
+            FontRead::Bitmap { file, width, height } => set
                 .bitmap_font(file)
                 .filter(|found| (found.width(), found.height()) == (width, height))
                 .and_then(|found| found.glyph(code))
@@ -147,12 +140,7 @@ impl<'a> Mark<'a> {
             Mark::Box { w, h } => {
                 // Inset a little, so neighbouring boxes stay apart.
                 let inset = i32::from(w.min(h) / 8);
-                let cell = Rect::new(
-                    x + inset,
-                    y + inset,
-                    i32::from(w) - 2 * inset,
-                    i32::from(h) - 2 * inset,
-                );
+                let cell = Rect::new(x + inset, y + inset, i32::from(w) - 2 * inset, i32::from(h) - 2 * inset);
                 stroke(fb, cell, clip, color);
             }
         }
@@ -187,9 +175,7 @@ pub(crate) fn scaled(pixels: u16, scale: u8) -> u16 {
 mod tests {
     use std::assert_matches;
 
-    use degus_set::font::{
-        BitmapFont, Depth, GrayEncoding, GrayFont, MultiSizeBitmapFont, MultiSizeGrayFont,
-    };
+    use degus_set::font::{BitmapFont, Depth, GrayEncoding, GrayFont, MultiSizeBitmapFont, MultiSizeGrayFont};
     use degus_set::{Device, Size};
 
     use super::*;
@@ -199,9 +185,7 @@ mod tests {
     fn set() -> DwinSet {
         let mut set = DwinSet::new(Device::new(Size::new(20, 20)));
         let mut font0 = MultiSizeBitmapFont::new();
-        font0
-            .set(4, b'I', BitmapGlyph::from_fn(4, 8, |x, _| x == 1))
-            .unwrap();
+        font0.set(4, b'I', BitmapGlyph::from_fn(4, 8, |x, _| x == 1)).unwrap();
         set.fonts.insert(0, font0.into());
         let mut cells = BitmapFont::new(8, 2, 2);
         cells
@@ -212,11 +196,7 @@ mod tests {
     }
 
     fn sized(file: u16, width: u16, height: u16) -> FontRead {
-        FontRead::Bitmap {
-            file,
-            width,
-            height,
-        }
+        FontRead::Bitmap { file, width, height }
     }
 
     #[test]
@@ -256,12 +236,8 @@ mod tests {
         let mut set = set();
         let mut sized = GrayFont::new(6, 10, GrayEncoding::Ascii, Depth::Four);
         let glyph = GrayGlyph::from_fn(4, 6, 10, |x, _| if x == 1 { 255 } else { 0 });
-        sized
-            .insert(u16::from(b'I'), GrayChar::Glyph(glyph))
-            .unwrap();
-        sized
-            .insert(u16::from(b' '), GrayChar::Space { width: 6 })
-            .unwrap();
+        sized.insert(u16::from(b'I'), GrayChar::Glyph(glyph)).unwrap();
+        sized.insert(u16::from(b' '), GrayChar::Space { width: 6 }).unwrap();
         let mut font = MultiSizeGrayFont::new();
         font.insert(5, sized).unwrap();
         set.fonts.insert(23, font.into());
@@ -275,15 +251,9 @@ mod tests {
         assert_matches!(Mark::read(&set, size(5), ' '.into()), Mark::Blank { w: 6 });
         assert_matches!(Mark::read(&set, size(5), 'J'.into()), Mark::Blank { w: 0 });
         // A size the font lacks, and no font at all, as erased flash.
-        assert_matches!(
-            Mark::read(&set, size(7), 'I'.into()),
-            Mark::Solid { w: 7, h: 14 }
-        );
+        assert_matches!(Mark::read(&set, size(7), 'I'.into()), Mark::Solid { w: 7, h: 14 });
         let none = FontRead::MultiSizeGray { file: 0, size: 4 };
-        assert_matches!(
-            Mark::read(&set, none, 'I'.into()),
-            Mark::Solid { w: 4, h: 8 }
-        );
+        assert_matches!(Mark::read(&set, none, 'I'.into()), Mark::Solid { w: 4, h: 8 });
     }
 
     #[test]
@@ -293,14 +263,12 @@ mod tests {
         let black = Rgb([0, 0, 0]);
         let all = Rect::new(0, 0, 20, 20);
         let mut fb = RgbImage::new(20, 20);
-        Mark::read(&set, FontRead::MultiSizeBitmap { width: 4 }, 'I'.into())
-            .draw(&mut fb, 2, 2, 0, all, white);
+        Mark::read(&set, FontRead::MultiSizeBitmap { width: 4 }, 'I'.into()).draw(&mut fb, 2, 2, 0, all, white);
         assert_eq!(fb.get_pixel(3, 2), &white);
         assert_eq!(fb.get_pixel(2, 2), &black);
         // Drawn from its inked column on.
         let mut fb = RgbImage::new(20, 20);
-        Mark::read(&set, FontRead::MultiSizeBitmap { width: 4 }, 'I'.into())
-            .draw(&mut fb, 2, 2, 1, all, white);
+        Mark::read(&set, FontRead::MultiSizeBitmap { width: 4 }, 'I'.into()).draw(&mut fb, 2, 2, 1, all, white);
         assert_eq!(fb.get_pixel(2, 2), &white);
 
         let mut fb = RgbImage::new(20, 20);

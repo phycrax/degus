@@ -3,12 +3,10 @@
 #[path = "../../glyph/tests/support/ttf.rs"]
 mod ttf;
 
-use degus_font::glyph::Face;
 use std::assert_matches;
 
-use degus_font::{
-    BitmapFont, BitmapGlyph, BitmapOptions, Error, MultiSizeBitmapFont, MultiSizeBitmapOptions,
-};
+use degus_font::glyph::Face;
+use degus_font::{BitmapFont, BitmapGlyph, BitmapOptions, Error, MultiSizeBitmapFont, MultiSizeBitmapOptions};
 use ttf::{TestFont, glyph, rect};
 
 /// A monospaced font whose em is as tall as its line and twice its advance,
@@ -47,9 +45,7 @@ fn options(width: u16, height: u16) -> BitmapOptions {
 
 /// Columns `x0..x1` of rows `y0..y1` set, in a `width` × `height` glyph.
 fn block(width: u16, height: u16, (x0, x1): (u16, u16), (y0, y1): (u16, u16)) -> BitmapGlyph {
-    BitmapGlyph::from_fn(width, height, |x, y| {
-        (x0..x1).contains(&x) && (y0..y1).contains(&y)
-    })
+    BitmapGlyph::from_fn(width, height, |x, y| (x0..x1).contains(&x) && (y0..y1).contains(&y))
 }
 
 #[test]
@@ -74,10 +70,7 @@ fn multi_size_spaces_control_codes_and_missing_characters_stay_blank() {
     let font = MultiSizeBitmapFont::render(&face(), &unhinted()).unwrap();
     for width in [4, 10, 64] {
         assert!(font.glyph(width, b' ').unwrap().is_blank());
-        assert!(
-            font.glyph(width, 1).unwrap().is_blank(),
-            "control code 1 is drawn"
-        );
+        assert!(font.glyph(width, 1).unwrap().is_blank(), "control code 1 is drawn");
         assert!(font.glyph(width, b'A').unwrap().is_blank());
         assert!(font.glyph(width, 127).unwrap().is_blank());
     }
@@ -87,10 +80,7 @@ fn multi_size_spaces_control_codes_and_missing_characters_stay_blank() {
 fn hinted_multi_size_fonts_draw_at_every_width() {
     let font = MultiSizeBitmapFont::render(&face(), &MultiSizeBitmapOptions::default()).unwrap();
     for width in MultiSizeBitmapFont::WIDTHS {
-        assert!(
-            !font.glyph(width, b'0').unwrap().is_blank(),
-            "width {width}"
-        );
+        assert!(!font.glyph(width, b'0').unwrap().is_blank(), "width {width}");
         assert!(font.glyph(width, b' ').unwrap().is_blank());
     }
     // And the file reads back as it was drawn.
@@ -164,10 +154,7 @@ fn bitmap_fonts_take_codes_to_u_ffff_and_leave_control_characters_out() {
     );
     assert_matches!(
         BitmapFont::render(&face(), ['0'], &options(16, 0)),
-        Err(Error::EmptyGlyphs {
-            width: 16,
-            height: 0
-        })
+        Err(Error::EmptyGlyphs { width: 16, height: 0 })
     );
     let empty = BitmapFont::render(&face(), [], &options(16, 16)).unwrap();
     assert!(empty.is_empty());

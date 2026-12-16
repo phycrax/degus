@@ -17,17 +17,12 @@ pub(crate) struct Source {
 impl Source {
     pub fn new(args: &SimArgs) -> Self {
         let dir = &args.dir;
-        let named_set = dir
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case(FOLDER));
+        let named_set = dir.file_name().is_some_and(|name| name.eq_ignore_ascii_case(FOLDER));
         let root = match dir.parent() {
             Some(parent) if named_set => parent.to_path_buf(),
             _ => dir.clone(),
         };
-        Self {
-            root,
-            size: args.size,
-        }
+        Self { root, size: args.size }
     }
 
     /// The `DWIN_SET` folder.
@@ -39,8 +34,7 @@ impl Source {
     /// suggests.
     pub fn read(&self) -> Result<DwinSet, String> {
         // The size isn't known before the files are read.
-        let mut set =
-            DwinSet::read(&self.root, Device::new(Size::new(1, 1))).map_err(|e| e.to_string())?;
+        let mut set = DwinSet::read(&self.root, Device::new(Size::new(1, 1))).map_err(|e| e.to_string())?;
         set.device.screen = match self.size.or_else(|| screen(&set)) {
             Some(size) => size,
             None => {

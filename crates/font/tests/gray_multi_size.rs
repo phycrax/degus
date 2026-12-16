@@ -8,11 +8,7 @@ fn modbus(bytes: &[u8]) -> u16 {
     for &b in bytes {
         crc ^= u16::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                crc >> 1 ^ 0xA001
-            } else {
-                crc >> 1
-            };
+            crc = if crc & 1 != 0 { crc >> 1 ^ 0xA001 } else { crc >> 1 };
         }
     }
     crc
@@ -33,9 +29,7 @@ fn small() -> MultiSizeGrayFont {
     let a = GrayGlyph::from_fn(3, 4, 2, |x, y| if x < 3 { (1 + x + 3 * y) * 17 } else { 0 });
     eight.insert(0x41, GrayChar::Glyph(a)).unwrap();
     eight.insert(0x20, GrayChar::Space { width: 4 }).unwrap();
-    eight
-        .insert(0x0D, GrayChar::CarriageReturn { width: 4 })
-        .unwrap();
+    eight.insert(0x0D, GrayChar::CarriageReturn { width: 4 }).unwrap();
     eight.insert(0x0A, GrayChar::LineFeed { width: 4 }).unwrap();
 
     let mut sixteen = GrayFont::new(6, 4, GrayEncoding::Ascii, Depth::Four);
@@ -61,10 +55,7 @@ fn with(bytes: &[u8], at: usize, byte: u8) -> Vec<u8> {
 fn files_have_font0_16_s_header_size_table_and_blocks() {
     let bytes = small().to_bytes(0).unwrap();
     assert_eq!(&bytes[..6], b"DGUS_2");
-    assert_eq!(
-        u16::from_le_bytes([bytes[6], bytes[7]]),
-        modbus(&bytes[8..])
-    );
+    assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), modbus(&bytes[8..]));
     assert_eq!(&bytes[8..12], &(bytes.len() as u32 - 8).to_be_bytes());
     assert_eq!(&bytes[12..15], &[2, 2, 0], "version, two sizes, 16 levels");
     assert!(bytes[15..0x40].iter().all(|&b| b == 0));
@@ -106,10 +97,7 @@ fn files_read_back_as_written() {
 fn sizes_are_4_bit_ascii_fonts() {
     let ascii = GrayFont::new(4, 8, GrayEncoding::Ascii, Depth::Four);
     let mut font = MultiSizeGrayFont::new();
-    assert_matches!(
-        font.insert(3, ascii.clone()),
-        Err(Error::MultiSizeGraySize(3))
-    );
+    assert_matches!(font.insert(3, ascii.clone()), Err(Error::MultiSizeGraySize(3)));
     let unicode = GrayFont::new(4, 8, GrayEncoding::Unicode, Depth::Four);
     assert_matches!(
         font.insert(4, unicode),
@@ -142,10 +130,7 @@ fn gray_fonts_and_gray_fonts_0_are_told_apart_by_version() {
 #[test]
 fn rejects_damaged_files() {
     let good = small().to_bytes(0).unwrap();
-    assert_matches!(
-        MultiSizeGrayFont::from_bytes(b"DGUS_2"),
-        Err(Error::NotGray)
-    );
+    assert_matches!(MultiSizeGrayFont::from_bytes(b"DGUS_2"), Err(Error::NotGray));
     assert_matches!(
         MultiSizeGrayFont::from_bytes(&with(&good, 0, b'X')),
         Err(Error::NotGray)
@@ -182,10 +167,7 @@ fn rejects_damaged_files() {
     );
     assert_matches!(
         MultiSizeGrayFont::from_bytes(&with(&good, 0x800 + 5 * 0x41 + 1, 0x70)),
-        Err(Error::GrayEntry {
-            code: 0x41,
-            kind: 7
-        })
+        Err(Error::GrayEntry { code: 0x41, kind: 7 })
     );
 
     let mut bad_crc = good.clone();
@@ -222,10 +204,7 @@ fn sizes_share_blocks() {
     assert_eq!(font.shares(8), None);
     assert_eq!(font.shares(16), None);
     assert_eq!(font.shares(13), None);
-    assert_eq!(
-        format!("{font:?}"),
-        "MultiSizeGrayFont { sizes [8, 16], 4 sharing }"
-    );
+    assert_eq!(format!("{font:?}"), "MultiSizeGrayFont { sizes [8, 16], 4 sharing }");
 
     // The file holds the block once, every sharing size's entry pointing
     // at it, and reads back shared.

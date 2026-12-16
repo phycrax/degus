@@ -156,19 +156,12 @@ impl Sim {
     /// The marks of `text` as the font of numbers, read by `read`, each
     /// with its first column drawn and its advance: its whole cell, or its
     /// ink when proportional.
-    fn number_line(
-        &self,
-        read: FontRead,
-        spacing: Spacing,
-        text: &str,
-    ) -> Vec<(Mark<'_>, u16, i32)> {
+    fn number_line(&self, read: FontRead, spacing: Spacing, text: &str) -> Vec<(Mark<'_>, u16, i32)> {
         text.chars()
             .map(|c| {
                 let mark = Mark::read(&self.set, read, c.into());
                 match (spacing, mark.ink()) {
-                    (Spacing::Proportional, Some((start, end))) => {
-                        (mark, start, i32::from(end - start))
-                    }
+                    (Spacing::Proportional, Some((start, end))) => (mark, start, i32::from(end - start)),
                     _ => (mark, 0, i32::from(mark.width())),
                 }
             })
@@ -216,14 +209,7 @@ impl Sim {
                 && let Some(pressed) = key.pressed_page
                 && let Some(image) = self.page_image(pressed)
             {
-                blit(
-                    fb,
-                    &image,
-                    Rect::from_area(key.area),
-                    shown.x,
-                    shown.y,
-                    Blend::Opaque,
-                );
+                blit(fb, &image, Rect::from_area(key.area), shown.x, shown.y, Blend::Opaque);
             }
         }
 
@@ -232,13 +218,7 @@ impl Sim {
         let (x, y) = (i32::from(control.position.x), i32::from(control.position.y));
         let read = self.set.number_font(control.font, control.font_size);
         let line = self.number_line(read, Spacing::Cells, &session.shown());
-        draw_line(
-            fb,
-            &line,
-            x - CURSOR_W - line_width(&line),
-            y,
-            control.color,
-        );
+        draw_line(fb, &line, x - CURSOR_W - line_width(&line), y, control.color);
         let cursor = match control.cursor_color {
             CursorColor::Black => Rgb([0, 0, 0]),
             CursorColor::White => Rgb([255, 255, 255]),

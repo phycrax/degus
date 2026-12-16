@@ -85,11 +85,7 @@ impl BitmapFont {
     ///
     /// Fails on an empty glyph size and on a character past U+FFFF, which
     /// no text control reads.
-    pub fn render(
-        face: &Face,
-        chars: impl IntoIterator<Item = char>,
-        options: &BitmapOptions,
-    ) -> Result<Self> {
+    pub fn render(face: &Face, chars: impl IntoIterator<Item = char>, options: &BitmapOptions) -> Result<Self> {
         let (width, height) = (options.width, options.height);
         if width == 0 || height == 0 {
             return Err(Error::EmptyGlyphs { width, height });
@@ -107,14 +103,7 @@ impl BitmapFont {
         let size = options
             .size
             .unwrap_or_else(|| face.fit(&chars, width.into(), height.into()));
-        draw(
-            face,
-            &mut font,
-            &chars,
-            size,
-            options.hinting,
-            options.threshold,
-        )?;
+        draw(face, &mut font, &chars, size, options.hinting, options.threshold)?;
         Ok(font)
     }
 }
@@ -133,18 +122,9 @@ impl MultiSizeBitmapFont {
         let printable: Vec<char> = PRINTABLE.map(char::from).collect();
         let mut font = MultiSizeBitmapFont::new();
         for width in Self::WIDTHS {
-            let size = font
-                .size_mut(width)
-                .expect("the font has every one of its widths");
+            let size = font.size_mut(width).expect("the font has every one of its widths");
             let em = face.fit(&printable, width.into(), (2 * u16::from(width)).into());
-            draw(
-                face,
-                size,
-                &printable,
-                em,
-                options.hinting,
-                options.threshold,
-            )?;
+            draw(face, size, &printable, em, options.hinting, options.threshold)?;
         }
         Ok(font)
     }
@@ -152,25 +132,10 @@ impl MultiSizeBitmapFont {
 
 /// Draws `chars` into `font`'s glyphs at `size` pixels per em. Each code
 /// must be one of the font's.
-fn draw(
-    face: &Face,
-    font: &mut BitmapFont,
-    chars: &[char],
-    size: f32,
-    hinting: bool,
-    threshold: u8,
-) -> Result<()> {
+fn draw(face: &Face, font: &mut BitmapFont, chars: &[char], size: f32, hinting: bool, threshold: u8) -> Result<()> {
     let (width, height) = (font.width(), font.height());
-    let error = |source| Error::BitmapRender {
-        width,
-        height,
-        source,
-    };
-    let hinting = if hinting {
-        Hinting::Mono
-    } else {
-        Hinting::None
-    };
+    let error = |source| Error::BitmapRender { width, height, source };
+    let hinting = if hinting { Hinting::Mono } else { Hinting::None };
     let threshold = threshold.max(1);
     let scaler = face.scaler(size, hinting).map_err(error)?;
     let baseline = face.metrics(size).baseline(height.into());

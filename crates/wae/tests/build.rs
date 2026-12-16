@@ -47,11 +47,7 @@ fn be32(data: &[u8], at: usize) -> u32 {
 fn check_header(bytes: &[u8], clips: u16, format: u8) {
     assert_eq!(bytes[..6], *b"DGUS_2");
     assert_eq!(bytes[12], 3, "version");
-    assert_eq!(
-        u16::from_be_bytes([bytes[13], bytes[14]]),
-        clips,
-        "clip count"
-    );
+    assert_eq!(u16::from_be_bytes([bytes[13], bytes[14]]), clips, "clip count");
     assert_eq!(bytes[15], format, "sample format");
     assert_eq!(be32(bytes, 8) as usize, bytes.len() - 8, "length");
     let crc = Crc::<u16>::new(&CRC_16_MODBUS).checksum(&bytes[8..]);
@@ -73,11 +69,7 @@ fn clip(bytes: &[u8], id: u16) -> &[u8] {
 
 /// The samples of a 16-bit PCM clip.
 fn samples_of(data: &[u8]) -> Vec<i16> {
-    data.as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&b| i16::from_le_bytes(b))
-        .collect()
+    data.as_chunks::<2>().0.iter().map(|&b| i16::from_le_bytes(b)).collect()
 }
 
 /// The single clip of a one-clip 16-bit PCM build.
@@ -88,10 +80,7 @@ fn built_samples(builder: &WaeBuilder, id: u16) -> Vec<i16> {
 }
 
 fn zero_crossings(samples: &[i16]) -> usize {
-    samples
-        .array_windows()
-        .filter(|&&[a, b]| (a < 0) != (b < 0))
-        .count()
+    samples.array_windows().filter(|&&[a, b]| (a < 0) != (b < 0)).count()
 }
 
 fn assert_converted(clip: &[i16], input: &[i16]) {
@@ -122,9 +111,7 @@ fn builds_block_aligned_wae_with_id_gaps() {
     assert_eq!(bytes.len() % 4096, 0);
 
     assert_eq!(
-        (0..10)
-            .filter(|&id| entry(bytes, id).0 != 0)
-            .collect::<Vec<_>>(),
+        (0..10).filter(|&id| entry(bytes, id).0 != 0).collect::<Vec<_>>(),
         [0, 2, 9]
     );
     // The table fits in the first block, so the first clip starts at 4 KB.
@@ -168,15 +155,8 @@ fn companded_clips_use_one_byte_per_sample() {
         assert_eq!(*code & 0x80 != 0, **sample < 0, "sample {sample}");
     }
     pairs.sort_by_key(|(sample, _)| sample.unsigned_abs());
-    assert!(
-        pairs
-            .array_windows()
-            .all(|&[(_, a), (_, b)]| a & 0x7F <= b & 0x7F)
-    );
-    assert!(
-        pairs.last().unwrap().1 & 0x7F > 0x70,
-        "loud samples use high codes"
-    );
+    assert!(pairs.array_windows().all(|&[(_, a), (_, b)]| a & 0x7F <= b & 0x7F));
+    assert!(pairs.last().unwrap().1 & 0x7F > 0x70, "loud samples use high codes");
 }
 
 #[test]
@@ -193,11 +173,7 @@ fn resamples_to_the_target_rate() {
     let mut builder = WaeBuilder::new(WaeOptions::default());
     builder.insert(1, wav(44_100, std::slice::from_ref(&tone)));
     let resampled = built_samples(&builder, 1);
-    assert!(
-        resampled.len().abs_diff(32_001) <= 320,
-        "{} samples",
-        resampled.len()
-    );
+    assert!(resampled.len().abs_diff(32_001) <= 320, "{} samples", resampled.len());
     // A 1 kHz tone still crosses zero 2000 times per second.
     assert!(zero_crossings(&resampled).abs_diff(2000) <= 4);
     let peak = resampled.iter().map(|s| s.unsigned_abs()).max().unwrap();
@@ -291,10 +267,7 @@ fn rejects_damaged_files() {
     assert_matches!(damaged(12, 2), Err(Error::Version(2)));
     // A changed byte no longer matches the CRC.
     assert_matches!(damaged(4096, 0x55), Err(Error::Damaged(_)));
-    assert_matches!(
-        Wae::from_bytes(&bytes[..bytes.len() - 1]),
-        Err(Error::Damaged(_))
-    );
+    assert_matches!(Wae::from_bytes(&bytes[..bytes.len() - 1]), Err(Error::Damaged(_)));
     let mut inside_header = bytes.clone();
     inside_header[8..12].copy_from_slice(&0u32.to_be_bytes());
     assert_matches!(Wae::from_bytes(&inside_header), Err(Error::Damaged(_)));

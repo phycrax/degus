@@ -13,11 +13,7 @@ fn modbus(bytes: &[u8]) -> u16 {
     for &b in bytes {
         crc ^= u16::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                crc >> 1 ^ 0xA001
-            } else {
-                crc >> 1
-            };
+            crc = if crc & 1 != 0 { crc >> 1 ^ 0xA001 } else { crc >> 1 };
         }
     }
     crc
@@ -31,8 +27,7 @@ fn small() -> GrayFont {
     let a = GrayGlyph::from_fn(2, 3, 2, |x, y| (1 + x + 3 * y) * 17);
     font.insert(0x41, GrayChar::Glyph(a)).unwrap();
     font.insert(0x20, GrayChar::Space { width: 1 }).unwrap();
-    font.insert(0x0D, GrayChar::CarriageReturn { width: 3 })
-        .unwrap();
+    font.insert(0x0D, GrayChar::CarriageReturn { width: 3 }).unwrap();
     font.insert(0x0A, GrayChar::LineFeed { width: 3 }).unwrap();
     font
 }
@@ -43,10 +38,7 @@ fn files_have_fontbit4_s_header_index_and_glyphs() {
     // The index has an entry for every 16-bit code; the glyph follows.
     assert_eq!(bytes.len(), 0x50100 + 4);
     assert_eq!(&bytes[..6], b"DGUS_2");
-    assert_eq!(
-        u16::from_le_bytes([bytes[6], bytes[7]]),
-        modbus(&bytes[8..])
-    );
+    assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), modbus(&bytes[8..]));
     assert_eq!(&bytes[8..12], &(bytes.len() as u32 - 8).to_be_bytes());
     assert_eq!(
         &bytes[12..0x17],
@@ -70,18 +62,13 @@ fn files_read_back_as_written() {
     let font = small();
     let read = GrayFont::from_bytes(&font.to_bytes(0).unwrap()).unwrap();
     assert_eq!(read, font);
-    assert_eq!(
-        format!("{read:?}"),
-        "GrayFont { 3x2, 4-bit, Unicode, 1 glyphs }"
-    );
+    assert_eq!(format!("{read:?}"), "GrayFont { 3x2, 4-bit, Unicode, 1 glyphs }");
 
     // 8-bit glyphs keep every level; 4-bit ones keep the high nibble.
     let shades = GrayGlyph::from_fn(5, 5, 1, |x, _| [0, 1, 16, 200, 255][usize::from(x)]);
     let mut eight = GrayFont::new(5, 1, GrayEncoding::Unicode, Depth::Eight);
     eight.align = GlyphAlign::Right;
-    eight
-        .insert(0x4E2D, GrayChar::Glyph(shades.clone()))
-        .unwrap();
+    eight.insert(0x4E2D, GrayChar::Glyph(shades.clone())).unwrap();
     let bytes = eight.to_bytes(0).unwrap();
     assert_eq!((bytes[19], bytes[22]), (8, 2));
     assert_eq!(&bytes[0x50100..], &[0, 1, 16, 200, 255]);
@@ -96,11 +83,8 @@ fn files_read_back_as_written() {
 #[test]
 fn ascii_fonts_index_256_codes() {
     let mut font = GrayFont::new(2, 2, GrayEncoding::Ascii, Depth::Four);
-    font.insert(
-        0xFF,
-        GrayChar::Glyph(GrayGlyph::from_fn(1, 2, 2, |_, _| 255)),
-    )
-    .unwrap();
+    font.insert(0xFF, GrayChar::Glyph(GrayGlyph::from_fn(1, 2, 2, |_, _| 255)))
+        .unwrap();
     assert_matches!(
         font.insert(0x100, GrayChar::Space { width: 1 }),
         Err(Error::GrayCode {
@@ -119,9 +103,7 @@ fn ascii_fonts_index_256_codes() {
         (GrayEncoding::Gbk, 2, 2),
         (GrayEncoding::ShiftJis, 2, 3),
     ] {
-        let bytes = GrayFont::new(2, 2, encoding, Depth::Four)
-            .to_bytes(0)
-            .unwrap();
+        let bytes = GrayFont::new(2, 2, encoding, Depth::Four).to_bytes(0).unwrap();
         assert_eq!((bytes[15], bytes[16]), (size, number), "{encoding:?}");
         assert_eq!(bytes.len(), 0x50100);
         assert_eq!(GrayFont::from_bytes(&bytes).unwrap().encoding(), encoding);
@@ -178,11 +160,7 @@ fn glyphs_do_not_cross_16_mb_in_flash() {
     let boundary = 16 * 1024 * 1024 - 62 * 256 * 1024;
     assert_eq!(address(0x43), 0x50100 + 2 * glyph);
     assert_eq!(address(0x44), boundary);
-    assert!(
-        bytes[address(0x43) + glyph..boundary]
-            .iter()
-            .all(|&b| b == 0)
-    );
+    assert!(bytes[address(0x43) + glyph..boundary].iter().all(|&b| b == 0));
     assert_eq!(GrayFont::from_bytes(&bytes).unwrap(), font);
 
     // At file 0 nothing moves.
@@ -219,14 +197,8 @@ fn rejects_what_is_not_a_gray_font() {
     assert_matches!(GrayFont::from_bytes(b"DGUS_2"), Err(Error::NotGray));
     assert_matches!(GrayFont::from_bytes(&with(0, b'X')), Err(Error::NotGray));
     // WAE files share the magic, with version 3.
-    assert_matches!(
-        GrayFont::from_bytes(&with(12, 3)),
-        Err(Error::GrayVersion(3))
-    );
-    assert_matches!(
-        GrayFont::from_bytes(&with(16, 5)),
-        Err(Error::GrayEncoding(5))
-    );
+    assert_matches!(GrayFont::from_bytes(&with(12, 3)), Err(Error::GrayVersion(3)));
+    assert_matches!(GrayFont::from_bytes(&with(16, 5)), Err(Error::GrayEncoding(5)));
     assert_matches!(GrayFont::from_bytes(&with(19, 2)), Err(Error::GrayDepth(2)));
     assert_matches!(GrayFont::from_bytes(&with(22, 0)), Err(Error::GrayAlign(0)));
     assert_matches!(
@@ -235,10 +207,7 @@ fn rejects_what_is_not_a_gray_font() {
     );
     assert_matches!(
         GrayFont::from_bytes(&with(0x100 + 5 * 0x41 + 1, 0x75)),
-        Err(Error::GrayEntry {
-            code: 0x41,
-            kind: 7
-        })
+        Err(Error::GrayEntry { code: 0x41, kind: 7 })
     );
     // The 'A' entry pointing past the end.
     assert_matches!(
@@ -267,10 +236,7 @@ fn reads_fonts_whatever_their_crc_length_and_count() {
 fn glyphs_print_their_shades() {
     let glyph = GrayGlyph::from_fn(2, 3, 2, |x, y| [0, 128, 255][usize::from(x + y) % 3]);
     assert_eq!(format!("{glyph:?}"), "GrayGlyph(3x2, width 2)");
-    assert_eq!(
-        format!("{glyph:#?}"),
-        "GrayGlyph(3x2, width 2)\n| =@|\n|=@ |"
-    );
+    assert_eq!(format!("{glyph:#?}"), "GrayGlyph(3x2, width 2)\n| =@|\n|=@ |");
     assert_eq!(glyph.get(1, 0), 128);
     assert_eq!(glyph.get(3, 0), 0, "outside the cell");
     assert!(!glyph.is_blank() && GrayGlyph::new(3, 2).is_blank());

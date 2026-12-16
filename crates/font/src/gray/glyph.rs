@@ -35,12 +35,7 @@ impl GrayGlyph {
     }
 
     /// A glyph of width `width` whose pixel `(x, y)` has coverage `f(x, y)`.
-    pub fn from_fn(
-        width: u8,
-        cell_width: u8,
-        cell_height: u8,
-        mut f: impl FnMut(u8, u8) -> u8,
-    ) -> Self {
+    pub fn from_fn(width: u8, cell_width: u8, cell_height: u8, mut f: impl FnMut(u8, u8) -> u8) -> Self {
         let coverage = (0..cell_height)
             .flat_map(|y| (0..cell_width).map(move |x| (x, y)))
             .map(|(x, y)| f(x, y))
@@ -151,13 +146,7 @@ impl Depth {
     }
 }
 
-pub(super) fn read_glyph(
-    data: &[u8],
-    width: u8,
-    cell_width: u8,
-    cell_height: u8,
-    depth: Depth,
-) -> GrayGlyph {
+pub(super) fn read_glyph(data: &[u8], width: u8, cell_width: u8, cell_height: u8, depth: Depth) -> GrayGlyph {
     let row = depth.glyph_len(cell_width, 1);
     GrayGlyph::from_fn(width, cell_width, cell_height, |x, y| {
         let line = &data[usize::from(y) * row..];

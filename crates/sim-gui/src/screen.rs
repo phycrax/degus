@@ -4,8 +4,7 @@
 use degus_set::controls::Point;
 use degus_sim::image::RgbImage;
 use eframe::egui::{
-    self, Color32, ColorImage, InnerResponse, Pos2, Rect, Response, Sense, TextureHandle,
-    TextureOptions, pos2, vec2,
+    self, Color32, ColorImage, InnerResponse, Pos2, Rect, Response, Sense, TextureHandle, TextureOptions, pos2, vec2,
 };
 
 use crate::SimThread;
@@ -57,12 +56,7 @@ impl Screen {
 
     /// Shows the screen of `sim` at `zoom`. The inner response is the page
     /// pixel the pointer hovers, if any.
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        sim: &SimThread,
-        zoom: Zoom,
-    ) -> InnerResponse<Option<Point>> {
+    pub fn show(&mut self, ui: &mut egui::Ui, sim: &SimThread, zoom: Zoom) -> InnerResponse<Option<Point>> {
         let brightness = self.update(ui, sim);
         let (w, h) = (self.fb.width() as f32, self.fb.height() as f32);
         let scale = match zoom {
@@ -74,8 +68,7 @@ impl Screen {
             Zoom::Scale(scale) => scale,
         };
         // Clicks and drags, but no focus: Space and Enter don't click it.
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(w, h) * scale, Sense::CLICK | Sense::DRAG);
+        let (rect, response) = ui.allocate_exact_size(vec2(w, h) * scale, Sense::CLICK | Sense::DRAG);
         if let Some(texture) = &self.texture
             && ui.is_rect_visible(rect)
         {
@@ -90,10 +83,7 @@ impl Screen {
 
         let to_page = |pos: Pos2| -> Point {
             let p = (pos - rect.min) / scale;
-            Point::new(
-                p.x.clamp(0.0, w - 1.0) as u16,
-                p.y.clamp(0.0, h - 1.0) as u16,
-            )
+            Point::new(p.x.clamp(0.0, w - 1.0) as u16, p.y.clamp(0.0, h - 1.0) as u16)
         };
         self.follow(ui, &response, sim, to_page);
         let hover = response.hover_pos().map(to_page);
@@ -119,9 +109,7 @@ impl Screen {
             match &mut self.texture {
                 Some(texture) => texture.set(image, TextureOptions::NEAREST),
                 None => {
-                    let texture =
-                        ui.ctx()
-                            .load_texture("degus screen", image, TextureOptions::NEAREST);
+                    let texture = ui.ctx().load_texture("degus screen", image, TextureOptions::NEAREST);
                     self.texture = Some(texture);
                 }
             }
@@ -130,13 +118,7 @@ impl Screen {
     }
 
     /// Turns the pointer into a touch.
-    fn follow(
-        &mut self,
-        ui: &egui::Ui,
-        response: &Response,
-        sim: &SimThread,
-        to_page: impl Fn(Pos2) -> Point,
-    ) {
+    fn follow(&mut self, ui: &egui::Ui, response: &Response, sim: &SimThread, to_page: impl Fn(Pos2) -> Point) {
         let (pos, latest, origin, down, released, focused) = ui.input(|i| {
             let pointer = &i.pointer;
             (
@@ -197,11 +179,7 @@ impl Screen {
                     }
                     _ => {
                         sim.end_touch(id);
-                        self.touch = if released || !down {
-                            Touch::Up
-                        } else {
-                            Touch::Ended
-                        };
+                        self.touch = if released || !down { Touch::Up } else { Touch::Ended };
                     }
                 }
             }

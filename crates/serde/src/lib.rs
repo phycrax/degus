@@ -75,12 +75,10 @@ mod de;
 mod error;
 mod ser;
 
-use serde::{Deserialize, Serialize};
-
 pub use de::Deserializer;
 pub use error::{DecodeError, EncodeError};
-
 use ser::{Count, Serializer, Slice};
+use serde::{Deserialize, Serialize};
 
 /// Encodes `value` at the start of `buf` and returns the bytes it takes.
 ///
@@ -88,10 +86,7 @@ use ser::{Count, Serializer, Slice};
 ///
 /// [`EncodeError::BufferFull`] if `buf` is too short, and the other
 /// [`EncodeError`]s for a value without a layout in VP space.
-pub fn to_slice<'b, T: Serialize + ?Sized>(
-    value: &T,
-    buf: &'b mut [u8],
-) -> Result<&'b mut [u8], EncodeError> {
+pub fn to_slice<'b, T: Serialize + ?Sized>(value: &T, buf: &'b mut [u8]) -> Result<&'b mut [u8], EncodeError> {
     let mut serializer = Serializer {
         output: Slice::new(buf),
     };

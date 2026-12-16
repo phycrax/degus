@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::file::{
-    CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, entry, glyph_address, read_entry,
-    seal,
-};
+use super::file::{CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, entry, glyph_address, read_entry, seal};
 use super::glyph::{Depth, GrayGlyph, read_glyph, write_glyph};
 use crate::error::{Error, Result};
 
@@ -120,11 +117,7 @@ impl GrayEncoding {
 
     /// Entries in the index: one per code.
     fn entries(self) -> usize {
-        if self == GrayEncoding::Ascii {
-            0x100
-        } else {
-            0x1_0000
-        }
+        if self == GrayEncoding::Ascii { 0x100 } else { 0x1_0000 }
     }
 }
 
@@ -235,12 +228,9 @@ impl GrayFont {
         if bytes[12] != Self::VERSION {
             return Err(Error::GrayVersion(bytes[12]));
         }
-        let encoding =
-            GrayEncoding::from_number(bytes[16]).ok_or(Error::GrayEncoding(bytes[16]))?;
+        let encoding = GrayEncoding::from_number(bytes[16]).ok_or(Error::GrayEncoding(bytes[16]))?;
         if bytes[15] != encoding.code_size() {
-            return Err(Error::GrayDamaged(
-                "its code size does not match its encoding",
-            ));
+            return Err(Error::GrayDamaged("its code size does not match its encoding"));
         }
         let depth = match bytes[19] {
             4 => Depth::Four,
@@ -256,9 +246,7 @@ impl GrayFont {
         let mut font = GrayFont::new(width, height, encoding, depth);
         font.align = align;
         // Either length is within the file unless it is padded.
-        let end = bytes
-            .len()
-            .min((be32(bytes, 8) as usize).saturating_add(CRC_START));
+        let end = bytes.len().min((be32(bytes, 8) as usize).saturating_add(CRC_START));
 
         let entries = encoding.entries();
         let index = bytes

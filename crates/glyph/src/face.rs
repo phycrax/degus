@@ -3,9 +3,7 @@ use std::fmt;
 use skrifa::charmap::Charmap;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::metrics::GlyphMetrics;
-use skrifa::outline::{
-    DrawSettings, Engine, HintingInstance, HintingOptions, OutlineGlyphCollection, Target,
-};
+use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlineGlyphCollection, Target};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 use crate::error::{Error, Result};
@@ -81,8 +79,7 @@ impl Face {
             data: data.into(),
             index,
         };
-        let font = FontRef::from_index(&face.data, index)
-            .map_err(|error| Error::NotFont(error.to_string()))?;
+        let font = FontRef::from_index(&face.data, index).map_err(|error| Error::NotFont(error.to_string()))?;
         if font.outline_glyphs().format().is_none() {
             return Err(Error::NoOutlines);
         }
@@ -135,21 +132,10 @@ impl Face {
     /// the largest size that fits cells of `width` × `height`. `width` when
     /// neither has a size, as when the font lacks every one of `chars`.
     pub fn fit(&self, chars: &[char], width: f32, height: f32) -> f32 {
-        let advance = chars
-            .iter()
-            .filter_map(|&ch| self.advance(ch, 1.0))
-            .fold(0.0, f32::max);
+        let advance = chars.iter().filter_map(|&ch| self.advance(ch, 1.0)).fold(0.0, f32::max);
         let line = self.metrics(1.0).height();
-        let by_width = if advance > 0.0 {
-            width / advance
-        } else {
-            f32::INFINITY
-        };
-        let by_height = if line > 0.0 {
-            height / line
-        } else {
-            f32::INFINITY
-        };
+        let by_width = if advance > 0.0 { width / advance } else { f32::INFINITY };
+        let by_height = if line > 0.0 { height / line } else { f32::INFINITY };
         let size = by_width.min(by_height);
         if size.is_finite() { size } else { width }
     }
@@ -219,12 +205,10 @@ impl Scaler<'_> {
             None => DrawSettings::unhinted(self.size, LocationRef::default()),
         };
         let mut path = Path::default();
-        let adjusted = outline
-            .draw(settings, &mut path)
-            .map_err(|error| Error::Draw {
-                ch,
-                message: error.to_string(),
-            })?;
+        let adjusted = outline.draw(settings, &mut path).map_err(|error| Error::Draw {
+            ch,
+            message: error.to_string(),
+        })?;
         let advance = adjusted
             .advance_width
             .or_else(|| self.metrics.advance_width(id))

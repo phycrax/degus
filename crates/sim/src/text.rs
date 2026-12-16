@@ -1,9 +1,7 @@
 //! Text displays and gray texts: the text in VPs, laid out in the text box
 //! as DWIN's guide describes (§7.13, §7.18).
 
-use degus_set::controls::{
-    Align, Encoding, GrayTextVar, Spacing, TextAlign, TextVar, VerticalAlign,
-};
+use degus_set::controls::{Align, Encoding, GrayTextVar, Spacing, TextAlign, TextVar, VerticalAlign};
 use degus_set::font::{Depth, GlyphAlign, GrayChar, GrayEncoding};
 use degus_set::icl::image::{Rgb, RgbImage};
 use degus_set::{DwinSet, FontRead};
@@ -65,18 +63,13 @@ fn codes(bytes: &[u8], encoding: Encoding) -> Vec<Code> {
         Encoding::Ascii => codes.extend(bytes.iter().map(|&b| Code::One(b))),
         Encoding::Unicode => {
             let (units, _) = bytes.as_chunks::<2>();
-            codes.extend(
-                units
-                    .iter()
-                    .map(|&unit| Code::Two(u16::from_be_bytes(unit))),
-            );
+            codes.extend(units.iter().map(|&unit| Code::Two(u16::from_be_bytes(unit))));
         }
         Encoding::Gb2312 | Encoding::Gbk | Encoding::Big5 | Encoding::ShiftJis => {
             let mut rest = bytes;
             while let Some((&lead, tail)) = rest.split_first() {
                 // SJIS's half-width katakana take one byte.
-                let single = lead < 0x80
-                    || (encoding == Encoding::ShiftJis && (0xA1..=0xDF).contains(&lead));
+                let single = lead < 0x80 || (encoding == Encoding::ShiftJis && (0xA1..=0xDF).contains(&lead));
                 if single {
                     codes.push(Code::One(lead));
                     rest = tail;
@@ -97,9 +90,7 @@ fn codes(bytes: &[u8], encoding: Encoding) -> Vec<Code> {
 /// codes of the two-byte encodings are not simulated.
 fn mark<'a>(code: Code, text: &TextVar, read: FontRead, set: &'a DwinSet) -> Mark<'a> {
     match (text.encoding, code) {
-        (Encoding::Ascii | Encoding::Unicode, _) | (_, Code::One(_)) => {
-            Mark::read(set, read, code.value().into())
-        }
+        (Encoding::Ascii | Encoding::Unicode, _) | (_, Code::One(_)) => Mark::read(set, read, code.value().into()),
         (_, Code::Two(_)) => Mark::Box {
             w: text.font_width.into(),
             h: text.font_height.into(),
@@ -162,10 +153,7 @@ fn break_lines<'a>(items: impl IntoIterator<Item = Item<'a>>, w: i32) -> Vec<Vec
         }
         placed.x = x;
         x += placed.advance;
-        lines
-            .last_mut()
-            .expect("there is always a line")
-            .push(placed);
+        lines.last_mut().expect("there is always a line").push(placed);
     }
     lines
 }
@@ -273,16 +261,7 @@ pub(crate) fn draw_text(fb: &mut RgbImage, vp: &VpSpace, text: &TextVar, set: &D
         TextAlign::Center | TextAlign::RightToLeft => free / 2,
     };
     let color = rgb565(text.color);
-    draw_lines(
-        fb,
-        &lines,
-        area,
-        y,
-        line_h,
-        text.line_spacing.into(),
-        color,
-        align,
-    );
+    draw_lines(fb, &lines, area, y, line_h, text.line_spacing.into(), color, align);
 }
 
 /// The text encoding a gray font's codes are in.
@@ -343,17 +322,14 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
             layout: width,
         })
     };
-    let items =
-        codes(&bytes, encoding)
-            .into_iter()
-            .filter_map(|code| match font.get(code.value())? {
-                GrayChar::LineFeed { .. } => Some(Item::Feed),
-                GrayChar::CarriageReturn { .. } => Some(Item::Return),
-                GrayChar::Space { width } => Some(place(None, *width)),
-                GrayChar::Glyph(glyph) => {
-                    Some(place(Some(Mark::Gray { glyph, scale }), glyph.width))
-                }
-            });
+    let items = codes(&bytes, encoding)
+        .into_iter()
+        .filter_map(|code| match font.get(code.value())? {
+            GrayChar::LineFeed { .. } => Some(Item::Feed),
+            GrayChar::CarriageReturn { .. } => Some(Item::Return),
+            GrayChar::Space { width } => Some(place(None, *width)),
+            GrayChar::Glyph(glyph) => Some(place(Some(Mark::Gray { glyph, scale }), glyph.width)),
+        });
     let lines = break_lines(items, area.w);
 
     // Alignment applies to a single line only (§7.18.1).
@@ -365,16 +341,7 @@ pub(crate) fn draw_gray_text(fb: &mut RgbImage, vp: &VpSpace, text: &GrayTextVar
         Align::Center => free / 2,
     };
     let line_h = i32::from(scaled(font.height().into(), scale));
-    draw_lines(
-        fb,
-        &lines,
-        area,
-        area.y,
-        line_h,
-        text.line_spacing.into(),
-        color,
-        align,
-    );
+    draw_lines(fb, &lines, area, area.y, line_h, text.line_spacing.into(), color, align);
 }
 
 #[cfg(test)]
@@ -405,10 +372,7 @@ mod tests {
         assert_eq!(text_bytes(&vp, &ascii), b"ABCDE");
         // UTF-16 units end at a whole unit only.
         vp.write(0x5000, &[0x4100, 0x0042, 0x0000]).unwrap();
-        assert_eq!(
-            text_bytes(&vp, &text(Encoding::Unicode, 32)),
-            [0x41, 0, 0, 0x42]
-        );
+        assert_eq!(text_bytes(&vp, &text(Encoding::Unicode, 32)), [0x41, 0, 0, 0x42]);
     }
 
     #[test]

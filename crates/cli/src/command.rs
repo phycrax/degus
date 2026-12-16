@@ -184,10 +184,7 @@ mod tests {
         };
         assert_eq!(frame[..7], hex!("5AA5 06 83 0014 01"));
         assert_eq!(parse("page 3"), Ok(Some(Command::Page(3))));
-        assert_eq!(
-            parse("touch 10 20"),
-            Ok(Some(Command::Touch(Point::new(10, 20))))
-        );
+        assert_eq!(parse("touch 10 20"), Ok(Some(Command::Touch(Point::new(10, 20)))));
         assert!(parse("write 0x1000 0x10000").is_err());
         assert!(parse("read 0x1000 1 2").is_err());
         assert!(parse("page -1").is_err());

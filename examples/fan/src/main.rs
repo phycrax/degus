@@ -123,10 +123,7 @@ async fn main(spawner: Spawner) {
 
     // Switch to page 1 (PIC_Set, VP 0x0084), then read the page shown back
     // (PIC_Now, VP 0x0014) to see that it took.
-    display
-        .write(Address::Vp(0x0084), &(0x5A01_u16, 1_u16))
-        .await
-        .unwrap();
+    display.write(Address::Vp(0x0084), &(0x5A01_u16, 1_u16)).await.unwrap();
     let page: u16 = display.read(Address::Vp(0x0014), 1).await.unwrap();
     println!("page shown: {page}");
 

@@ -137,9 +137,7 @@ pub(crate) fn font_name(file: u16, width: u16, height: u16) -> String {
 /// the file number, `_<W>x<H>`, and a font file's ending, ignoring case.
 pub(crate) fn font_size(name: &str) -> Option<(u16, u16)> {
     let lower = name.to_ascii_lowercase();
-    let stem = FONT_ENDINGS
-        .iter()
-        .find_map(|end| lower.strip_suffix(end))?;
+    let stem = FONT_ENDINGS.iter().find_map(|end| lower.strip_suffix(end))?;
     let size = stem
         .trim_start_matches(|c: char| c.is_ascii_digit())
         .strip_prefix('_')?;
@@ -218,13 +216,7 @@ mod tests {
         assert_eq!(font_size("9_8X16.HZK"), Some((8, 16)));
         assert_eq!(Role::of("15_16x32.bin"), Role::Font(15));
         // Not a font's size, or not a font.
-        for name in [
-            "15_16x.bin",
-            "15_x32.bin",
-            "15_16x32a.bin",
-            "15_16x32.png",
-            "15.bin",
-        ] {
+        for name in ["15_16x.bin", "15_x32.bin", "15_16x32a.bin", "15_16x32.png", "15.bin"] {
             assert_eq!(font_size(name), None, "{name}");
         }
         // File 0 is font 0's, and fonts are numbered by a byte.

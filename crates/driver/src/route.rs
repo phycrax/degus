@@ -46,9 +46,7 @@ impl<'a> Upload<'a> {
     /// [`RouteError::Decode`], with the upload's address. The data left is
     /// as it was then.
     pub fn take<T: Deserialize<'a>>(&mut self) -> Result<T, RouteError> {
-        self.data
-            .take()
-            .map_err(|error| RouteError::Decode(self.addr, error))
+        self.data.take().map_err(|error| RouteError::Decode(self.addr, error))
     }
 
     /// The data not taken yet.

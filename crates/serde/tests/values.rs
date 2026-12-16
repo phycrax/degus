@@ -107,10 +107,7 @@ fn unit_variants_are_their_index() {
     round_trip(Speed::Off, &hex!("0000"));
     round_trip(Speed::Medium, &hex!("0002"));
     round_trip(Speed::High, &hex!("0003"));
-    assert_eq!(
-        from_bytes::<Speed>(&hex!("0004")),
-        Err(DecodeError::Invalid)
-    );
+    assert_eq!(from_bytes::<Speed>(&hex!("0004")), Err(DecodeError::Invalid));
 }
 
 #[test]
@@ -148,10 +145,7 @@ fn arrays_are_their_elements() {
 #[test]
 fn sequences_only_encode() {
     assert_eq!(encode(&[1_u16, 2, 3][..]).unwrap(), hex!("0001 0002 0003"));
-    assert_eq!(
-        encode(&vec![Speed::Low, Speed::High]).unwrap(),
-        hex!("0001 0003")
-    );
+    assert_eq!(encode(&vec![Speed::Low, Speed::High]).unwrap(), hex!("0001 0003"));
     assert_eq!(
         from_bytes::<Vec<u16>>(&hex!("0001 0002")),
         Err(DecodeError::Unsupported)
@@ -173,10 +167,7 @@ fn texts_are_their_utf8_bytes_and_only_encode() {
     assert_eq!(encode(&'é').unwrap(), hex!("C3A9"));
     assert_eq!(encode(&Version(6, 3)).unwrap(), b"V6.3");
     let mut short = [0; 3];
-    assert_eq!(
-        to_slice(&Version(6, 3), &mut short),
-        Err(EncodeError::BufferFull)
-    );
+    assert_eq!(to_slice(&Version(6, 3), &mut short), Err(EncodeError::BufferFull));
     assert_eq!(from_bytes::<&str>(b"Hi"), Err(DecodeError::Unsupported));
 }
 
@@ -198,50 +189,26 @@ struct Skipping {
 fn what_has_no_layout_fails() {
     assert_eq!(encode(&Some(1_u16)), Err(EncodeError::Unsupported));
     assert_eq!(encode(&None::<u16>), Err(EncodeError::Unsupported));
-    assert_eq!(
-        encode(&BTreeMap::from([(1_u16, 2_u16)])),
-        Err(EncodeError::Unsupported)
-    );
+    assert_eq!(encode(&BTreeMap::from([(1_u16, 2_u16)])), Err(EncodeError::Unsupported));
     assert_eq!(encode(&WithData::Newtype(1)), Err(EncodeError::Unsupported));
-    assert_eq!(
-        encode(&WithData::Tuple(1, 2)),
-        Err(EncodeError::Unsupported)
-    );
-    assert_eq!(
-        encode(&WithData::Struct { a: 1 }),
-        Err(EncodeError::Unsupported)
-    );
-    assert_eq!(
-        encode(&Skipping { a: None, b: 1 }),
-        Err(EncodeError::Unsupported)
-    );
+    assert_eq!(encode(&WithData::Tuple(1, 2)), Err(EncodeError::Unsupported));
+    assert_eq!(encode(&WithData::Struct { a: 1 }), Err(EncodeError::Unsupported));
+    assert_eq!(encode(&Skipping { a: None, b: 1 }), Err(EncodeError::Unsupported));
 
-    assert_eq!(
-        from_bytes::<Option<u16>>(&hex!("0001")),
-        Err(DecodeError::Unsupported)
-    );
+    assert_eq!(from_bytes::<Option<u16>>(&hex!("0001")), Err(DecodeError::Unsupported));
     assert_eq!(
         from_bytes::<BTreeMap<u16, u16>>(&hex!("0001 0002")),
         Err(DecodeError::Unsupported)
     );
     for index in [hex!("0000 0001"), hex!("0001 0001"), hex!("0002 0001")] {
-        assert_eq!(
-            from_bytes::<WithData>(&index),
-            Err(DecodeError::Unsupported)
-        );
+        assert_eq!(from_bytes::<WithData>(&index), Err(DecodeError::Unsupported));
     }
 }
 
 #[test]
 fn from_bytes_takes_all_the_bytes() {
-    assert_eq!(
-        from_bytes::<u16>(&hex!("0001 0002")),
-        Err(DecodeError::TrailingBytes)
-    );
-    assert_eq!(
-        from_bytes::<u32>(&hex!("0001")),
-        Err(DecodeError::UnexpectedEnd)
-    );
+    assert_eq!(from_bytes::<u16>(&hex!("0001 0002")), Err(DecodeError::TrailingBytes));
+    assert_eq!(from_bytes::<u32>(&hex!("0001")), Err(DecodeError::UnexpectedEnd));
     assert_eq!(from_bytes::<u16>(&[]), Err(DecodeError::UnexpectedEnd));
 }
 
@@ -259,15 +226,9 @@ fn a_failed_take_leaves_the_bytes_as_they_were() {
 #[test]
 fn encodes_at_the_start_of_the_buffer() {
     let mut buf = [0xCC; 8];
-    assert_eq!(
-        &*to_slice(&0x1234_5678_u32, &mut buf).unwrap(),
-        hex!("12345678")
-    );
+    assert_eq!(&*to_slice(&0x1234_5678_u32, &mut buf).unwrap(), hex!("12345678"));
     assert_eq!(buf, hex!("12345678 CCCCCCCC"));
-    assert_eq!(
-        to_slice(&0x1234_5678_u32, &mut [0; 3]),
-        Err(EncodeError::BufferFull)
-    );
+    assert_eq!(to_slice(&0x1234_5678_u32, &mut [0; 3]), Err(EncodeError::BufferFull));
     assert_eq!(
         encoded_len(&MyData {
             a_msb: 0,
@@ -343,10 +304,7 @@ fn speaks_the_guides_system_variable_examples() {
         mode: 0x01,
         page: Page(1),
     };
-    assert_eq!(
-        write(0x0084, &page_1, Crc::off()),
-        hex!("5AA5 07 82 0084 5A01 0001")
-    );
+    assert_eq!(write(0x0084, &page_1, Crc::off()), hex!("5AA5 07 82 0084 5A01 0001"));
 
     let clip_3 = MusicPlay {
         clip: 3,
@@ -354,20 +312,14 @@ fn speaks_the_guides_system_variable_examples() {
         volume: 0x40,
         status: 0,
     };
-    assert_eq!(
-        write(0x00A0, &clip_3, Crc::off()),
-        hex!("5AA5 07 82 00A0 0301 4000")
-    );
+    assert_eq!(write(0x00A0, &clip_3, Crc::off()), hex!("5AA5 07 82 00A0 0301 4000"));
 
     let led = LedConfig {
         on: 0x64,
         standby: 0x32,
         standby_after: 1000,
     };
-    assert_eq!(
-        write(0x0082, &led, Crc::off()),
-        hex!("5AA5 07 82 0082 6432 03E8")
-    );
+    assert_eq!(write(0x0082, &led, Crc::off()), hex!("5AA5 07 82 0082 6432 03E8"));
 
     // 2019-10-01 11:12:13, a Sunday by the guide.
     let rtc = Rtc {
@@ -388,10 +340,7 @@ fn speaks_the_guides_system_variable_examples() {
         answer::<Rtc>(&hex!("5AA5 0C 83 0010 04 130A 0100 0B0C 0D00"), Crc::off()),
         rtc
     );
-    assert_eq!(
-        answer::<Page>(&hex!("5AA5 06 83 0014 01 0007"), Crc::off()),
-        Page(7)
-    );
+    assert_eq!(answer::<Page>(&hex!("5AA5 06 83 0014 01 0007"), Crc::off()), Page(7));
 
     // UART2 configuration (`0x000C`): turning the CRC off, sent with one.
     assert_eq!(

@@ -4,8 +4,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use super::file::{
-    CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, checksum, entry, glyph_address,
-    read_entry, seal,
+    CRC_START, ENTRY_LEN, Entry, SLOT_SIZE, bank_padding, be32, checksum, entry, glyph_address, read_entry, seal,
 };
 use super::font::{GrayChar, GrayEncoding, GrayFont};
 use super::glyph::{Depth, GrayGlyph};
@@ -63,10 +62,7 @@ pub struct MultiSizeGrayFont {
 /// font is too big to print.
 impl fmt::Debug for MultiSizeGrayFont {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (shared, own): (Vec<u8>, Vec<u8>) = self
-            .sizes
-            .keys()
-            .partition(|&&size| self.shares(size).is_some());
+        let (shared, own): (Vec<u8>, Vec<u8>) = self.sizes.keys().partition(|&&size| self.shares(size).is_some());
         write!(f, "MultiSizeGrayFont {{ sizes {own:?}")?;
         if !shared.is_empty() {
             write!(f, ", {} sharing", shared.len())?;
@@ -135,10 +131,7 @@ impl MultiSizeGrayFont {
                 reason: "its font is not 4-bit, as panels draw a multi-size gray font",
             });
         }
-        Ok(self
-            .sizes
-            .insert(size, Arc::new(font))
-            .map(Arc::unwrap_or_clone))
+        Ok(self.sizes.insert(size, Arc::new(font)).map(Arc::unwrap_or_clone))
     }
 
     /// Makes `size` draw the glyphs of size `with`, sharing its block,
@@ -148,11 +141,7 @@ impl MultiSizeGrayFont {
         if !Self::SIZES.contains(&size) {
             return Err(Error::MultiSizeGraySize(size));
         }
-        let font = self
-            .sizes
-            .get(&with)
-            .cloned()
-            .ok_or(Error::MultiSizeGrayLacks(with))?;
+        let font = self.sizes.get(&with).cloned().ok_or(Error::MultiSizeGrayLacks(with))?;
         Ok(self.sizes.insert(size, font).map(Arc::unwrap_or_clone))
     }
 
@@ -204,9 +193,7 @@ impl MultiSizeGrayFont {
             return Err(Error::GrayDamaged("its length field runs past its end"));
         }
         if end < HEADER_LEN {
-            return Err(Error::GrayDamaged(
-                "its length field ends it inside its header",
-            ));
+            return Err(Error::GrayDamaged("its length field ends it inside its header"));
         }
         let bytes = &bytes[..end];
         if u16::from_le_bytes([bytes[6], bytes[7]]) != checksum(&bytes[CRC_START..]) {
@@ -220,8 +207,7 @@ impl MultiSizeGrayFont {
         let mut blocks: BTreeMap<(usize, u8, u8), Arc<GrayFont>> = BTreeMap::new();
         for size in Self::SIZES {
             let at = usize::from(size) * SIZE_ENTRY_LEN;
-            let [mark, width, height, one, a, b, c, d]: [u8; SIZE_ENTRY_LEN] = bytes
-                [at..at + SIZE_ENTRY_LEN]
+            let [mark, width, height, one, a, b, c, d]: [u8; SIZE_ENTRY_LEN] = bytes[at..at + SIZE_ENTRY_LEN]
                 .try_into()
                 .expect("the table is in the header");
             if mark == 0 {
@@ -264,9 +250,7 @@ impl MultiSizeGrayFont {
             font.sizes.insert(size, sized);
         }
         if font.sizes.len() != usize::from(bytes[13]) {
-            return Err(Error::GrayDamaged(
-                "its count of sizes does not match its table",
-            ));
+            return Err(Error::GrayDamaged("its count of sizes does not match its table"));
         }
         Ok(font)
     }
@@ -289,8 +273,7 @@ impl MultiSizeGrayFont {
         let base = u64::from(file) * SLOT_SIZE;
         let mut written: Vec<(&Arc<GrayFont>, u32)> = Vec::new();
         for (&size, font) in &self.sizes {
-            let same =
-                |(other, _): &&(&Arc<GrayFont>, u32)| Arc::ptr_eq(other, font) || other == &font;
+            let same = |(other, _): &&(&Arc<GrayFont>, u32)| Arc::ptr_eq(other, font) || other == &font;
             let start = match written.iter().find(same) {
                 Some(&(_, start)) => start,
                 None => {
@@ -302,16 +285,7 @@ impl MultiSizeGrayFont {
             };
             let [a, b, c, d] = start.to_be_bytes();
             let at = usize::from(size) * SIZE_ENTRY_LEN;
-            bytes[at..at + SIZE_ENTRY_LEN].copy_from_slice(&[
-                SIZE_MARK,
-                font.width(),
-                font.height(),
-                1,
-                a,
-                b,
-                c,
-                d,
-            ]);
+            bytes[at..at + SIZE_ENTRY_LEN].copy_from_slice(&[SIZE_MARK, font.width(), font.height(), 1, a, b, c, d]);
         }
         seal(&mut bytes)?;
         Ok(bytes)

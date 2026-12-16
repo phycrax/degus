@@ -27,14 +27,7 @@ pub(crate) enum WatchKind {
 }
 
 impl WatchKind {
-    pub const ALL: [Self; 6] = [
-        Self::Hex,
-        Self::U16,
-        Self::I16,
-        Self::U32,
-        Self::I32,
-        Self::F32,
-    ];
+    pub const ALL: [Self; 6] = [Self::Hex, Self::U16, Self::I16, Self::U32, Self::I32, Self::F32];
 
     /// `hex`, `u16`, and so on.
     pub fn name(self) -> &'static str {
@@ -167,8 +160,7 @@ impl Watches {
             for (i, (watch, value)) in self.watches.iter_mut().zip(values).enumerate() {
                 ui.monospace(format!("{:#06X}", watch.vp));
                 ui.label(watch.kind.name());
-                let response =
-                    ui.add(egui::TextEdit::singleline(&mut watch.edit).desired_width(90.0));
+                let response = ui.add(egui::TextEdit::singleline(&mut watch.edit).desired_width(90.0));
                 if response.lost_focus()
                     && ui.input(|i| i.key_pressed(Key::Enter))
                     && let Some(words) = watch.kind.parse(&watch.edit)
@@ -190,10 +182,7 @@ impl Watches {
         }
         for (vp, words) in writes {
             let text: Vec<String> = words.iter().map(|w| format!("{w:04X}")).collect();
-            log.push(
-                LogKind::Host,
-                format!("write {vp:#06X} {} (watch)", text.join(" ")),
-            );
+            log.push(LogKind::Host, format!("write {vp:#06X} {} (watch)", text.join(" ")));
             if let Err(error) = sim.update(|sim| sim.write_vp(vp, &words)) {
                 log.push(LogKind::Error, error.to_string());
             }
@@ -244,9 +233,7 @@ impl Memory {
             & !7;
         let words: Vec<u16> = {
             let sim = sim.lock();
-            (0..ROWS * 8)
-                .map(|i| sim.vp().get(start.wrapping_add(i)))
-                .collect()
+            (0..ROWS * 8).map(|i| sim.vp().get(start.wrapping_add(i))).collect()
         };
         ui.scope(|ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);

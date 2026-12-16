@@ -6,9 +6,7 @@ use std::time::Duration;
 
 use degus_codec::{Accumulator, Crc, MAX_CONTENT};
 use degus_set::config::Config;
-use degus_set::controls::{
-    BarDataType, Display, Encoding, Keyboard, PageControls, ProgressBar, TouchAction,
-};
+use degus_set::controls::{BarDataType, Display, Encoding, Keyboard, PageControls, ProgressBar, TouchAction};
 use degus_set::font::{Depth, GlyphAlign};
 use degus_set::{DwinSet, File, Font, FontRead, Size};
 
@@ -312,12 +310,7 @@ impl Sim {
     /// picture replacement ICL when the configuration names one that has
     /// it, else the background ICL.
     pub(crate) fn background(&self, page: u16) -> Option<(u8, u16)> {
-        let has = |lib: u8| {
-            self.set
-                .icls
-                .get(&lib)
-                .is_some_and(|icl| icl.icons.contains_key(&page))
-        };
+        let has = |lib: u8| self.set.icls.get(&lib).is_some_and(|icl| icl.icons.contains_key(&page));
         let replacement = self.config.picture_replace_icl.filter(|&lib| has(lib));
         let lib = replacement.unwrap_or_else(|| self.background_icl());
         has(lib).then_some((lib, page))
@@ -394,9 +387,10 @@ impl Sim {
                     reads.push((at, self.set.text_font(text)));
                 }
                 Display::GrayText(text)
-                    if self.set.gray_font(text.font).is_some_and(|font| {
-                        font.align == GlyphAlign::Right || font.depth() == Depth::Eight
-                    }) =>
+                    if self
+                        .set
+                        .gray_font(text.font)
+                        .is_some_and(|font| font.align == GlyphAlign::Right || font.depth() == Depth::Eight) =>
                 {
                     notes.push(format!(
                         "{at}: font {} is 8-bit or aligns its glyphs right, with which a panel \
@@ -424,9 +418,7 @@ impl Sim {
                 notes.push(note);
             }
             // The display's own font 0, which the set doesn't hold.
-            if matches!(read, FontRead::MultiSizeGray { file: 0, .. })
-                && !self.set.fonts.contains_key(&0)
-            {
+            if matches!(read, FontRead::MultiSizeGray { file: 0, .. }) && !self.set.fonts.contains_key(&0) {
                 uses_font0 = true;
             }
         }
@@ -465,14 +457,8 @@ impl Sim {
                     other.file_name(0)
                 )),
             },
-            FontRead::Bitmap {
-                file,
-                width,
-                height,
-            } => match set.fonts.get(&file) {
-                Some(Font::Bitmap(found)) if (found.width(), found.height()) == (width, height) => {
-                    None
-                }
+            FontRead::Bitmap { file, width, height } => match set.fonts.get(&file) {
+                Some(Font::Bitmap(found)) if (found.width(), found.height()) == (width, height) => None,
                 Some(Font::Bitmap(found)) => Some(format!(
                     "{at}: font {file}'s glyphs are {}x{}, but it is read as {width}x{height} \
                      glyphs here, so a panel draws them garbled; they draw as solid blocks",

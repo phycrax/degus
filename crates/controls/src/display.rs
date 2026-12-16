@@ -596,9 +596,7 @@ impl Display {
                     integer_digits: r[17],
                     decimal_digits: r[18],
                     data_type: DataType::try_from(r[19]).ok()?,
-                    unit: String::from_utf8(unit.to_vec())
-                        .ok()
-                        .filter(|u| u.is_ascii())?,
+                    unit: String::from_utf8(unit.to_vec()).ok().filter(|u| u.is_ascii())?,
                 })
             }
             (TEXT, TEXT_LEN) => Display::Text(TextVar {

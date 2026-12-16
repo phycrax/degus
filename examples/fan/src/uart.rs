@@ -29,9 +29,7 @@ fn prompt_serial_port() -> Option<String> {
     }
 
     let mut input = String::new();
-    std::io::stdin()
-        .read_line(&mut input)
-        .expect("failed to read input");
+    std::io::stdin().read_line(&mut input).expect("failed to read input");
 
     let idx: usize = input.trim().parse().ok()?;
     ports.get(idx).map(|port| port.port_name.clone())

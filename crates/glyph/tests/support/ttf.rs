@@ -31,11 +31,7 @@ pub fn rect(x0: i16, y0: i16, x1: i16, y1: i16) -> Vec<(i16, i16)> {
 }
 
 pub fn glyph(ch: char, advance: u16, contours: Vec<Vec<(i16, i16)>>) -> TestGlyph {
-    TestGlyph {
-        ch,
-        advance,
-        contours,
-    }
+    TestGlyph { ch, advance, contours }
 }
 
 struct Bytes(Vec<u8>);
@@ -130,12 +126,7 @@ impl TestFont {
             .map(|g| g.contours.iter().map(Vec::len).sum::<usize>())
             .max()
             .unwrap_or(0) as u16;
-        let max_contours = self
-            .glyphs
-            .iter()
-            .map(|g| g.contours.len())
-            .max()
-            .unwrap_or(0) as u16;
+        let max_contours = self.glyphs.iter().map(|g| g.contours.len()).max().unwrap_or(0) as u16;
 
         let mut head = Bytes(Vec::new());
         head.u16(1)

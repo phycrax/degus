@@ -15,9 +15,7 @@ pub enum Error {
     FileTooLarge,
     #[error("page {page}, touch control {index}: bit index {bit} is out of range 0-15")]
     BitIndex { page: u16, index: usize, bit: u8 },
-    #[error(
-        "page {page}, touch control {index}: basic touch key code {code:#06X} must not start with FE or FD"
-    )]
+    #[error("page {page}, touch control {index}: basic touch key code {code:#06X} must not start with FE or FD")]
     BasicKey { page: u16, index: usize, code: u16 },
     #[error(
         "page {page}, touch control {index}: an unknown control's record must be whole 16-byte units of at most 64 bytes, starting with FE or FD"
@@ -31,16 +29,8 @@ pub enum Error {
     TouchFileEnd,
     #[error("the touch file has a record at offset {offset} that is not a touch control")]
     TouchRecord { offset: usize },
-    #[error(
-        "page {page}, display control {index}: unit {unit:?} must be ASCII and at most 11 bytes"
-    )]
-    Unit {
-        page: u16,
-        index: usize,
-        unit: String,
-    },
-    #[error(
-        "page {page}, display control {index}: gray text scale {scale} is over the 127 its 7 bits hold"
-    )]
+    #[error("page {page}, display control {index}: unit {unit:?} must be ASCII and at most 11 bytes")]
+    Unit { page: u16, index: usize, unit: String },
+    #[error("page {page}, display control {index}: gray text scale {scale} is over the 127 its 7 bits hold")]
     Scale { page: u16, index: usize, scale: u8 },
 }

@@ -63,10 +63,9 @@ mod error;
 mod gray;
 
 pub use bitmap::*;
-pub use error::{Error, Result};
-pub use gray::*;
-
 /// The `degus-glyph` crate, whose [`Face`](glyph::Face) the fonts are drawn
 /// from.
 #[cfg(feature = "render")]
 pub use degus_glyph as glyph;
+pub use error::{Error, Result};
+pub use gray::*;

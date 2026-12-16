@@ -57,11 +57,7 @@ impl BitmapGlyph {
                 *row.last_mut().expect("rows of a non-zero width") &= keep;
             }
         }
-        Ok(Self {
-            width,
-            height,
-            data,
-        })
+        Ok(Self { width, height, data })
     }
 
     pub fn width(&self) -> u16 {

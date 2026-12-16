@@ -176,14 +176,7 @@ mod tests {
         assert_eq!(Area::of("13TouchFile.bin"), Some(Area::Slot(13)));
         assert_eq!(Area::of("0_DWIN_ASC.HZK"), Some(Area::Slot(0)));
         assert_eq!(Area::of("32.icl"), Some(Area::Slot(32)));
-        for name in [
-            "T5LCFG.CFG",
-            "T5L.crc",
-            "T5L_UI_V47.BIN",
-            "home.icl",
-            "5.png",
-            "7.gtf",
-        ] {
+        for name in ["T5LCFG.CFG", "T5L.crc", "T5L_UI_V47.BIN", "home.icl", "5.png", "7.gtf"] {
             assert_eq!(Area::of(name), None, "{name}");
         }
     }

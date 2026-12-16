@@ -377,11 +377,7 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
     /// # Errors
     ///
     /// As [`stage_write`](Self::stage_write) and [`Staged::send`].
-    pub async fn write<T: Serialize + ?Sized>(
-        &mut self,
-        addr: Address,
-        value: &T,
-    ) -> Result<(), Error> {
+    pub async fn write<T: Serialize + ?Sized>(&mut self, addr: Address, value: &T) -> Result<(), Error> {
         self.stage_write(addr, value)?.send().await
     }
 
@@ -426,10 +422,7 @@ impl<'a, 'd, M: RawMutex, TX: IoWrite> Staged<'a, 'd, M, TX> {
     ///
     /// [`Error::NotRunning`] and [`Error::Io`].
     pub async fn send(&mut self) -> Result<(), Error> {
-        self.display
-            .transfer(self.expect, self.len)
-            .await
-            .map(|_| ())
+        self.display.transfer(self.expect, self.len).await.map(|_| ())
     }
 
     /// The display back, to stage the next request once this one is sent.
@@ -448,18 +441,10 @@ impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
     /// # Errors
     ///
     /// [`RunError`] once the transport fails; it never returns otherwise.
-    pub async fn run<R: Router + ?Sized>(
-        &mut self,
-        buf: &mut [u8],
-        router: &mut R,
-    ) -> Result<!, RunError> {
+    pub async fn run<R: Router + ?Sized>(&mut self, buf: &mut [u8], router: &mut R) -> Result<!, RunError> {
         let _guard = RunGuard::new(self.shared);
         loop {
-            let n = self
-                .rx
-                .read(buf)
-                .await
-                .map_err(|e| RunError::Io(e.kind()))?;
+            let n = self.rx.read(buf).await.map_err(|e| RunError::Io(e.kind()))?;
             if n == 0 {
                 return Err(RunError::UnexpectedEof);
             }

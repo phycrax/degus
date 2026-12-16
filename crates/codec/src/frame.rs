@@ -15,10 +15,7 @@ pub(crate) const fn min_len(crc: bool) -> usize {
 }
 
 /// Checks and strips the CRC trailer of `content`, if there is one.
-pub(crate) fn check_crc<'a, K: Checksum>(
-    content: &'a [u8],
-    crc: Option<&mut K>,
-) -> Result<&'a [u8], DecodeError> {
+pub(crate) fn check_crc<'a, K: Checksum>(content: &'a [u8], crc: Option<&mut K>) -> Result<&'a [u8], DecodeError> {
     let Some(crc) = crc else {
         return Ok(content);
     };
@@ -162,11 +159,7 @@ impl<'b, K: Checksum> FrameWriter<'b, K> {
     /// and returns the frame.
     #[must_use]
     pub fn finish(self) -> &'b [u8] {
-        let Self {
-            buf,
-            mut len,
-            mut crc,
-        } = self;
+        let Self { buf, mut len, mut crc } = self;
         if let Some(crc) = crc.as_mut() {
             // `reserve` kept room for it.
             let sum = crc.compute(&buf[OVERHEAD..len]);

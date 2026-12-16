@@ -99,18 +99,16 @@ impl Bridge {
             links,
             notices,
         } = self;
-        thread::Builder::new()
-            .name("degus sim hosts".into())
-            .spawn(move || {
-                let mut buf = [0u8; 1024];
-                while let Ok(n @ 1..) = uart.read(&mut buf) {
-                    for link in &links {
-                        if let Err(error) = link.send(&buf[..n]) {
-                            notices.tell(LogKind::Error, format!("{}: {error}", link.name()));
-                        }
+        thread::Builder::new().name("degus sim hosts".into()).spawn(move || {
+            let mut buf = [0u8; 1024];
+            while let Ok(n @ 1..) = uart.read(&mut buf) {
+                for link in &links {
+                    if let Err(error) = link.send(&buf[..n]) {
+                        notices.tell(LogKind::Error, format!("{}: {error}", link.name()));
                     }
                 }
-            })?;
+            }
+        })?;
         Ok(())
     }
 }
@@ -133,9 +131,7 @@ struct OutboxState {
 
 impl Outbox {
     fn lock(&self) -> MutexGuard<'_, OutboxState> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// A host connected.
@@ -242,11 +238,7 @@ impl Serving<'_> {
 impl Link {
     /// Listens on `addr`, serving one host at a time. Gives the address it
     /// got, too.
-    fn tcp(
-        addr: impl ToSocketAddrs,
-        uart: Uart,
-        notices: Notices,
-    ) -> io::Result<(Self, SocketAddr)> {
+    fn tcp(addr: impl ToSocketAddrs, uart: Uart, notices: Notices) -> io::Result<(Self, SocketAddr)> {
         let listener = TcpListener::bind(addr)?;
         // So that the thread can end while it waits for a host.
         listener.set_nonblocking(true)?;
@@ -407,26 +399,17 @@ fn serve_host(mut stream: TcpStream, peer: &str, serving: &mut Serving<'_>) -> i
         let _ = stream.shutdown(Shutdown::Both);
         reason
     });
-    notices.tell(
-        LogKind::Event,
-        format!("host disconnected: {peer}: {reason}"),
-    );
+    notices.tell(LogKind::Event, format!("host disconnected: {peer}: {reason}"));
     Ok(())
 }
 
 fn is_timeout(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-    )
+    matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
 }
 
 /// Serves the host on `port` until stopped, or until reading fails.
 #[cfg(feature = "serial")]
-fn serve_serial(
-    mut port: Box<dyn serialport::SerialPort>,
-    serving: &mut Serving<'_>,
-) -> io::Result<()> {
+fn serve_serial(mut port: Box<dyn serialport::SerialPort>, serving: &mut Serving<'_>) -> io::Result<()> {
     let mut buf = [0u8; 1024];
     while !serving.stopped() {
         let wait = match port.read(&mut buf) {
