@@ -19,13 +19,15 @@ the firmware, encodes `Request`s and decodes `Response`s, and the display, or a 
 
 For async firmware, use [`degus-driver`](https://crates.io/crates/degus-driver) instead, which sends requests and
 matches the display's answers to them. Use `degus-codec` directly for anything else, such as non-async firmware or
-a simulator, with [`degus-serde`](https://crates.io/crates/degus-serde) for the values. All three are part of
-[degus](https://github.com/phycrax/degus).
+a simulator. Both are part of [degus](https://github.com/phycrax/degus).
 
 ## Building frames
 
 `Request::read` and `Response::ack` build a whole frame. `Request::write` and `Response::data` start one and return a
 `FrameBuilder` to append the data, and `FrameBuilder::build` returns the frame.
+
+With the `serde` feature, `FrameBuilder::push` encodes a value into the frame as it is laid out in VP space, big-endian
+words from its VP on, so a struct written to one VP fills the VPs after it, one field after the other.
 
 ## Reading frames
 
@@ -85,6 +87,7 @@ Ok::<(), Box<dyn std::error::Error>>(())
 ## Features
 
 - `defmt`: implements `defmt::Format` for frames, messages and errors.
+- `serde`: adds `FrameBuilder::push`, which encodes a value into the frame with serde.
 
 ## Minimum supported Rust version
 
