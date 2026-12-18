@@ -5,17 +5,19 @@ members = ["crates/*", "examples/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/phycrax/degus"
 
 [workspace.dependencies]
-degus-codec = { path = "crates/codec" }
+degus-codec = { version = "0.1.0", path = "crates/codec" }
 degus-config = { path = "crates/config" }
 degus-controls = { path = "crates/controls" }
-degus-driver = { path = "crates/driver" }
+degus-driver = { version = "0.1.0", path = "crates/driver" }
 degus-font = { path = "crates/font", default-features = false }
 degus-glyph = { path = "crates/glyph" }
 degus-icl = { path = "crates/icl" }
-degus-serde = { path = "crates/serde" }
+degus-serde = { version = "0.1.0", path = "crates/serde" }
 degus-set = { path = "crates/set", default-features = false }
 degus-sim = { path = "crates/sim" }
 degus-sim-gui = { path = "crates/sim-gui", default-features = false }
