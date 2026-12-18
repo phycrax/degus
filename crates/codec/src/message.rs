@@ -316,8 +316,8 @@ impl<'a> Data<'a> {
         Ok(bytes)
     }
 
-    /// Takes the next value, laid out as
-    /// [`FrameBuilder::push`](crate::FrameBuilder::push) lays it out.
+    /// Takes the next value, laid out as it is in VP space; see
+    /// [Values](crate#values).
     ///
     /// ```
     /// use degus_codec::Data;

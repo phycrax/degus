@@ -236,8 +236,8 @@ with `embassy-sync` and `embedded-io-async`. It is `no_std`.
   its answer.
 
 `examples/fan` drives a panel from a PC's serial port. Underneath,
-`degus-serde` encodes the values and `degus-codec` the frames; both work
-on their own, without the driver.
+`degus-codec` encodes the frames and, with serde, the values in them; it
+works on its own, without the driver.
 
 ## With coding agents
 
@@ -275,8 +275,7 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-font` | Gray and bitmap fonts, of one size and multi-size: drawn, read and written. |
 | `degus-glyph` | Draws TrueType and OpenType glyphs for the fonts. |
 | `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
-| `degus-serde` | VP values, with serde. `no_std`. |
-| `degus-codec` | UART frames, for either end of the link. `no_std`. |
+| `degus-codec` | UART frames, for either end of the link, and the VP values in them, with serde. `no_std`. |
 
 degus is an independent project, not affiliated with DWIN Technology.
 

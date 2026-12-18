@@ -153,12 +153,8 @@ impl<'b> FrameBuilder<'b> {
         Ok(self)
     }
 
-    /// Appends `value`, encoded as it is laid out in VP space.
-    ///
-    /// VP space is a run of 16-bit words, big-endian: a `u32` written to VP
-    /// `0x1000` takes `0x1000` and `0x1001`. A value encodes as the bytes it
-    /// takes from its VP on, so a struct written to one VP fills the VPs
-    /// after it, one field after the other.
+    /// Appends `value`, laid out as it is in VP space; see
+    /// [Values](crate#values).
     ///
     /// ```
     /// use degus_codec::{Address, Crc, Request};
@@ -179,28 +175,6 @@ impl<'b> FrameBuilder<'b> {
     /// assert_eq!(*frame, [0x5A, 0xA5, 0x07, 0x82, 0x00, 0x84, 0x5A, 0x01, 0x00, 0x01]);
     /// # Ok::<(), degus_codec::EncodeError>(())
     /// ```
-    ///
-    /// # How values encode
-    ///
-    /// - Integers and floats: their big-endian bytes. A `u8` or `i8` is half a
-    ///   word, so two of them fill one VP, the first in its high byte. A value
-    ///   that encodes to an odd number of bytes ends halfway through a VP.
-    /// - `bool`: a word, 0 for `false` and 1 for `true`.
-    /// - Structs, tuples, tuple structs and arrays: their fields in order, with
-    ///   nothing between them. Newtypes: what they hold. `()` and unit structs:
-    ///   nothing.
-    /// - Enums: unit variants only, as a word that holds the variant's index.
-    ///   **The index is the variant's position in the declaration, not its
-    ///   discriminant**: `enum Mode { Off = 3, On = 7 }` encodes `On` as 1. To
-    ///   encode the discriminants instead, such as for key codes, derive
-    ///   `Serialize` with [`serde_repr`](https://docs.rs/serde_repr) on a
-    ///   `#[repr(u16)]` enum, so that each value takes a whole word.
-    /// - Strings and `char`s: their UTF-8 bytes. Byte slices: their bytes.
-    ///   Neither carries a length or an end marker.
-    /// - Sequences, such as slices: their elements, without a count.
-    ///
-    /// `Option`s, maps, enum variants that hold data, and fields skipped at run
-    /// time with `#[serde(skip_serializing_if)]` have no layout in VP space.
     ///
     /// # Errors
     ///
