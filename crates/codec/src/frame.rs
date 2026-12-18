@@ -15,8 +15,7 @@ pub(crate) const fn min_len(crc: bool) -> usize {
     MIN_CONTENT + if crc { CRC_LEN } else { 0 }
 }
 
-/// A whole frame, from the header to the CRC trailer, which derefs to its
-/// bytes.
+/// A whole frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Frame<'a>(&'a [u8]);
@@ -63,31 +62,27 @@ impl Deref for Frame<'_> {
     }
 }
 
-/// A frame's content, with the CRC trailer checked and removed, which derefs
-/// to its bytes.
-///
-/// Only [`Frame::content`] and an [`Accumulator`](crate::Accumulator) make
-/// one.
+/// A frame's content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Content<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Content<'a> {
-    /// Takes the content from `content`, the bytes a frame's length byte
+    /// Takes the content from `input`, the bytes a frame's length byte
     /// counts, checking and stripping the CRC trailer if there is one.
     ///
     /// # Errors
     ///
-    /// - [`DecodeError::BadLength`] if `content` is too short for any frame.
+    /// - [`DecodeError::BadLength`] if `input` is too short for any frame.
     /// - [`DecodeError::BadCrc`] if the CRC does not match the content.
-    pub(crate) fn new<K: Checksum>(content: &'a [u8], crc: Option<K>) -> Result<Self, DecodeError> {
-        if content.len() < min_len(crc.is_some()) {
+    pub(crate) fn new<K: Checksum>(input: &'a [u8], crc: Option<K>) -> Result<Self, DecodeError> {
+        if input.len() < min_len(crc.is_some()) {
             return Err(DecodeError::BadLength);
         }
         let Some(mut crc) = crc else {
-            return Ok(Self(content));
+            return Ok(Self(input));
         };
-        let (content, trailer) = content.split_last_chunk().ok_or(DecodeError::BadLength)?;
+        let (content, trailer) = input.split_last_chunk().ok_or(DecodeError::BadLength)?;
         if u16::from_le_bytes(*trailer) == crc.compute(content) {
             Ok(Self(content))
         } else {
@@ -118,10 +113,13 @@ impl Deref for Content<'_> {
 ///
 /// let mut buf = [0u8; 64];
 /// let frame = Request::write(&mut buf, Address::Vp(0x1000))?
-///     .push_bytes(&[0x31, 0x32])?
+///     .push(&0x3132_u16)?
+///     .push(&true)?
 ///     .push_bytes(&[0x33, 0x34])?
 ///     .build(Crc::off())?;
-/// assert_eq!(*frame, [0x5A, 0xA5, 0x07, 0x82, 0x10, 0x00, 0x31, 0x32, 0x33, 0x34]);
+/// // `0x3132` fills VP `0x1000`, `true` fills `0x1001` as the word 1, and the
+/// // bytes fill `0x1002`.
+/// assert_eq!(*frame, [0x5A, 0xA5, 0x09, 0x82, 0x10, 0x00, 0x31, 0x32, 0x00, 0x01, 0x33, 0x34]);
 /// # Ok::<(), degus_codec::EncodeError>(())
 /// ```
 #[derive(Debug)]
@@ -164,7 +162,7 @@ impl<'b> FrameBuilder<'b> {
     ///
     /// # Errors
     ///
-    /// - [`EncodeError::FrameTooLong`] or [`EncodeError::BufferFull`], as for
+    /// - [`EncodeError::FrameTooLong`] or [`EncodeError::BufferFull`], just like
     ///   [`push_bytes`](Self::push_bytes).
     /// - [`EncodeError::Unsupported`] if the value has a part that has no
     ///   layout in VP space.

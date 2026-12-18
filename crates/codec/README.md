@@ -36,7 +36,60 @@ Either way, `Request::decode` and `Response::decode` can read the content.
 The data of a `Request::Write` or a `Response::Data` is a `Data`: take values off its front with `Data::take`, or bytes
 with `Data::take_bytes`. It derefs to the bytes not taken yet.
 
-## Values
+## Usage
+
+Values go in and out of frames through serde, so add [the `no_std` subset of `serde`](https://serde.rs/no-std.html)
+next to `degus-codec` in the `[dependencies]` of your `Cargo.toml`:
+
+```toml
+[dependencies]
+degus-codec = "0.1"
+
+# serde's default features include `std`, which embedded targets don't have, so turn them off.
+# `derive` adds `#[derive(Serialize, Deserialize)]` for your own types.
+serde = { version = "1.0", default-features = false, features = ["derive"] }
+```
+
+The host writes `0x3132` to VP `0x1000`, and the display acknowledges it.
+
+```rust
+use degus_codec::{Accumulator, Address, Crc, Feed, Frame, Request, Response, Space};
+
+// The host.
+let mut buf = [0u8; 64];
+let sent = Request::write(&mut buf, Address::Vp(0x1000))?.push(&0x3132_u16)?.build(Crc::on())?;
+assert_eq!(*sent, [0x5A, 0xA5, 0x07, 0x82, 0x10, 0x00, 0x31, 0x32, 0xCC, 0x9B]);
+
+// The display, with the whole frame in a slice.
+let (frame, _rest) = Frame::take_from_bytes(&sent)?;
+let content = frame.content(Crc::on())?;
+let Request::Write { addr, mut data } = Request::decode(content)? else {
+    unreachable!("the host sent a write");
+};
+assert_eq!(addr, Address::Vp(0x1000));
+assert_eq!(data.take::<u16>()?, 0x3132);
+let mut buf = [0u8; 64];
+let ack = Response::ack(&mut buf, Space::Vp, Crc::on())?;
+assert_eq!(*ack, [0x5A, 0xA5, 0x05, 0x82, 0x4F, 0x4B, 0xA5, 0xEF]);
+
+// The host again, reading the bytes its UART delivers.
+let mut acc = Accumulator::new([0u8; 64], Crc::on());
+let mut input: &[u8] = &ack;
+loop {
+    input = match acc.feed(input) {
+        Feed::Consumed => break,
+        Feed::Content(content, rest) => {
+            assert_eq!(Response::decode(content)?, Response::Ack(Space::Vp));
+            rest
+        }
+        // Noise, or a frame that failed a check: dropped.
+        Feed::Error(_error, rest) => rest,
+    };
+}
+Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Values
 
 `FrameBuilder::push` encodes a value into a frame and `Data::take` decodes one from a frame's data, laid out as the
 value is in VP space: a run of 16-bit words, big-endian. A `u32` written to VP `0x1000` takes `0x1000` and `0x1001`,
@@ -98,56 +151,10 @@ Ok::<(), Box<dyn std::error::Error>>(())
 `Option`s, maps, enum variants that hold data, and fields skipped at run time with `#[serde(skip_serializing_if)]` have
 no layout in VP space: they fail with `EncodeError::Unsupported` and `DecodeError::Unsupported`.
 
-## The CRC trailer
+### CRC
 
 Frames carry a CRC-16/MODBUS trailer if display is configured to do so. Pass `Crc::on()` or `Crc::off()` to match, or
-`Some` of your own `Checksum`, such as one that drives a CRC peripheral.
-
-## Usage
-
-```toml
-[dependencies]
-degus-codec = "0.1"
-```
-
-The host writes `0x3132` to VP `0x1000`, and the display acknowledges it.
-
-```rust
-use degus_codec::{Accumulator, Address, Crc, Feed, Frame, Request, Response, Space};
-
-// The host.
-let mut buf = [0u8; 64];
-let sent = Request::write(&mut buf, Address::Vp(0x1000))?.push(&0x3132_u16)?.build(Crc::on())?;
-assert_eq!(*sent, [0x5A, 0xA5, 0x07, 0x82, 0x10, 0x00, 0x31, 0x32, 0xCC, 0x9B]);
-
-// The display, with the whole frame in a slice.
-let (frame, _rest) = Frame::take_from_bytes(&sent)?;
-let content = frame.content(Crc::on())?;
-let Request::Write { addr, mut data } = Request::decode(content)? else {
-    unreachable!("the host sent a write");
-};
-assert_eq!(addr, Address::Vp(0x1000));
-assert_eq!(data.take::<u16>()?, 0x3132);
-let mut buf = [0u8; 64];
-let ack = Response::ack(&mut buf, Space::Vp, Crc::on())?;
-assert_eq!(*ack, [0x5A, 0xA5, 0x05, 0x82, 0x4F, 0x4B, 0xA5, 0xEF]);
-
-// The host again, reading the bytes its UART delivers.
-let mut acc = Accumulator::new([0u8; 64], Crc::on());
-let mut input: &[u8] = &ack;
-loop {
-    input = match acc.feed(input) {
-        Feed::Consumed => break,
-        Feed::Content(content, rest) => {
-            assert_eq!(Response::decode(content)?, Response::Ack(Space::Vp));
-            rest
-        }
-        // Noise, or a frame that failed a check: dropped.
-        Feed::Error(_error, rest) => rest,
-    };
-}
-Ok::<(), Box<dyn std::error::Error>>(())
-```
+`Some` of your own `Checksum` implementation, such as one that drives a CRC peripheral.
 
 ## Features
 

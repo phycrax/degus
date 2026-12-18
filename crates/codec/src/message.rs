@@ -152,8 +152,8 @@ impl<'a> Request<'a> {
         addr.begin(addr.space().write_command(), buf)
     }
 
-    /// Builds a read of `len` units from `addr` at the start of `buf`, and
-    /// returns its frame.
+    /// Builds a read request of `len` units from `addr` at the start of `buf`, and
+    /// returns the frame.
     ///
     /// Pass [`Crc::on()`](crate::Crc::on) or [`Crc::off()`](crate::Crc::off)
     /// to match the display configuration.
@@ -210,8 +210,8 @@ pub enum Response<'a> {
 }
 
 impl<'a> Response<'a> {
-    /// Builds the acknowledgement of a write to `space` at the start of
-    /// `buf`, and returns its frame.
+    /// Builds the acknowledgement response of a write to `space` at the start of
+    /// `buf`, and returns the frame.
     ///
     /// Pass [`Crc::on()`](crate::Crc::on) or [`Crc::off()`](crate::Crc::off)
     /// to match the display configuration.
@@ -240,11 +240,9 @@ impl<'a> Response<'a> {
 
     /// Reads the response in `content`.
     ///
-    /// Responses go from the display to the host, so this is for the host: it
-    /// reads the answers to the host's requests and, with auto-upload on, the
-    /// [`Data`](Self::Data) the display sends unasked. Code that takes the
-    /// display's place builds responses with [`ack`](Self::ack) and
-    /// [`data`](Self::data) instead.
+    /// Responses go from the display to the host, so this is for the host. 
+    /// Code that takes the display's place builds responses with [`ack`](Self::ack) 
+    /// and [`data`](Self::data) instead.
     ///
     /// # Errors
     ///
@@ -270,24 +268,26 @@ impl<'a> Response<'a> {
     }
 }
 
-/// The data of a write or of a response, as far as it has not been taken
-/// yet.
+/// The data of a response.
 ///
 /// Take values off its front with [`take`](Self::take), or bytes with
-/// [`take_bytes`](Self::take_bytes). It derefs to the bytes not taken yet.
+/// [`take_bytes`](Self::take_bytes).
 ///
 /// ```
 /// use degus_codec::{Crc, Data, Frame, Response};
 ///
-/// // The display's answer to a read of `0x1000`: two words.
-/// let answer = [0x5A, 0xA5, 0x08, 0x83, 0x10, 0x00, 0x02, 0x00, 0x07, 0x12, 0x34];
+/// // The display's answer to a read of three words from VP `0x1000`:
+/// // `0x3132`, `true` as the word 1, and two bytes.
+/// let answer = [0x5A, 0xA5, 0x0A, 0x83, 0x10, 0x00, 0x03, 0x31, 0x32, 0x00, 0x01, 0x33, 0x34];
 /// let (frame, _rest) = Frame::take_from_bytes(&answer)?;
 /// let content = frame.content(Crc::off())?;
 /// let Response::Data { mut data, .. } = Response::decode(content)? else {
 ///     unreachable!("the answer to a read is data");
 /// };
-/// assert_eq!(data.take_bytes(2)?, [0x00, 0x07]);
-/// assert_eq!(*data, [0x12, 0x34]);
+/// assert_eq!(data.take::<u16>()?, 0x3132);
+/// assert!(data.take::<bool>()?);
+/// assert_eq!(data.take_bytes(2)?, [0x33, 0x34]);
+/// assert!(data.is_empty());
 /// # Ok::<(), degus_codec::DecodeError>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,8 +306,7 @@ impl<'a> Data<'a> {
     ///
     /// # Errors
     ///
-    /// [`DecodeError::Truncated`] if fewer than `n` bytes are left. Nothing
-    /// is taken then.
+    /// [`DecodeError::Truncated`] if fewer than `n` bytes are left.
     pub fn take_bytes(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
         let (bytes, rest) = self.0.split_at_checked(n).ok_or(DecodeError::Truncated)?;
         self.0 = rest;
