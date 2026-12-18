@@ -23,6 +23,10 @@ thiserror = { workspace = true, default-features = false }
 hex-literal.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 
+[[test]]
+name = "values"
+required-features = ["serde"]
+
 [features]
 ## Derives `defmt::Format` for the public types.
 defmt = ["dep:defmt"]
