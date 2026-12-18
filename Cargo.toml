@@ -17,7 +17,6 @@ degus-driver = { version = "0.1.0", path = "crates/driver" }
 degus-font = { path = "crates/font", default-features = false }
 degus-glyph = { path = "crates/glyph" }
 degus-icl = { path = "crates/icl" }
-degus-serde = { version = "0.1.0", path = "crates/serde" }
 degus-set = { path = "crates/set", default-features = false }
 degus-sim = { path = "crates/sim" }
 degus-sim-gui = { path = "crates/sim-gui", default-features = false }

@@ -315,6 +315,54 @@ impl<'a> Data<'a> {
         self.0 = rest;
         Ok(bytes)
     }
+
+    /// Takes the next value, laid out as
+    /// [`FrameBuilder::push`](crate::FrameBuilder::push) lays it out.
+    ///
+    /// ```
+    /// use degus_codec::Data;
+    /// use serde::Deserialize;
+    ///
+    /// /// `RTC` (`0x0010`), up to the seconds.
+    /// #[derive(Deserialize, Debug, PartialEq)]
+    /// struct Rtc {
+    ///     year: u8,
+    ///     month: u8,
+    ///     day: u8,
+    ///     weekday: u8,
+    ///     hour: u8,
+    ///     minute: u8,
+    ///     second: u8,
+    /// }
+    ///
+    /// // The data of the guide's answer to a read of the RTC.
+    /// let mut data = Data::new(&[0x13, 0x0A, 0x01, 0x00, 0x0B, 0x0C, 0x0D, 0x00]);
+    /// let rtc: Rtc = data.take()?;
+    /// assert_eq!((rtc.year, rtc.month, rtc.day), (0x13, 0x0A, 0x01));
+    /// // The RTC's last byte is unused.
+    /// assert_eq!(*data, [0x00]);
+    /// # Ok::<(), degus_codec::DecodeError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Nothing is taken if it fails, with:
+    ///
+    /// - [`DecodeError::Truncated`] if the data ends before the value does.
+    /// - [`DecodeError::BadBool`] if a `bool`'s word is neither 0 nor 1.
+    /// - [`DecodeError::Unsupported`] if `T` has a part that has no layout in
+    ///   VP space, such as an `Option`, a string or a sequence.
+    /// - [`DecodeError::Invalid`] if `T`'s `Deserialize` implementation
+    ///   rejects the data, such as an enum given an index it has no variant
+    ///   for.
+    #[cfg(feature = "serde")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+    pub fn take<T: serde::Deserialize<'a>>(&mut self) -> Result<T, DecodeError> {
+        let mut deserializer = crate::de::Deserializer { input: self.0 };
+        let value = T::deserialize(&mut deserializer)?;
+        self.0 = deserializer.input;
+        Ok(value)
+    }
 }
 
 impl Deref for Data<'_> {

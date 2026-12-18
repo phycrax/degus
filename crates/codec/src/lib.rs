@@ -5,6 +5,8 @@
 
 mod accumulator;
 mod checksum;
+#[cfg(feature = "serde")]
+mod de;
 mod error;
 mod frame;
 mod message;

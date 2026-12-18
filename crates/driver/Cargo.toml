@@ -7,8 +7,7 @@ description = "Talks to DWIN T5L displays over their UART from async firmware"
 categories = ["embedded", "no-std"]
 
 [dependencies]
-degus-codec.workspace = true
-degus-serde.workspace = true
+degus-codec = { workspace = true, features = ["serde"] }
 defmt = { workspace = true, optional = true }
 embassy-sync.workspace = true
 embedded-io-async.workspace = true
@@ -23,6 +22,5 @@ embassy-futures = "0.1"
 defmt = [
     "dep:defmt",
     "degus-codec/defmt",
-    "degus-serde/defmt",
     "embedded-io-async/defmt",
 ]

@@ -1,59 +1,27 @@
-//! Bytes into values.
+//! Values out of a frame's data, for [`Data::take`](crate::Data::take).
+
+use core::fmt::Display;
 
 use serde::de::value::U16Deserializer;
-use serde::de::{self, Deserialize, DeserializeSeed, Visitor};
+use serde::de::{self, DeserializeSeed, Visitor};
 
 use crate::DecodeError;
 
-/// Takes values off the front of some bytes, one after the other, such as
-/// the data of a frame that holds several.
-///
-/// ```
-/// use degus_serde::Deserializer;
-///
-/// let mut data = Deserializer::new(&[0x00, 0x07, 0x12, 0x34, 0x56, 0x78]);
-/// let page: u16 = data.take()?;
-/// let count: u32 = data.take()?;
-/// assert_eq!((page, count), (7, 0x1234_5678));
-/// assert!(data.rest().is_empty());
-/// # Ok::<(), degus_serde::DecodeError>(())
-/// ```
-#[derive(Clone, Debug)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct Deserializer<'de> {
-    input: &'de [u8],
+impl de::Error for DecodeError {
+    fn custom<T: Display>(_msg: T) -> Self {
+        Self::Invalid
+    }
 }
 
-impl<'de> Deserializer<'de> {
-    /// Takes values from the start of `input` on.
-    #[must_use]
-    pub const fn new(input: &'de [u8]) -> Self {
-        Self { input }
-    }
-
-    /// Takes a `T` off the front of the bytes left.
-    ///
-    /// # Errors
-    ///
-    /// Any [`DecodeError`] but [`TrailingBytes`](DecodeError::TrailingBytes).
-    /// The bytes left are as they were then.
-    pub fn take<T: Deserialize<'de>>(&mut self) -> Result<T, DecodeError> {
-        let input = self.input;
-        let value = T::deserialize(&mut *self);
-        if value.is_err() {
-            self.input = input;
-        }
-        value
-    }
-
+/// Takes a value's bytes off the front of `input`.
+pub(crate) struct Deserializer<'de> {
     /// The bytes not taken yet.
-    #[must_use]
-    pub const fn rest(&self) -> &'de [u8] {
-        self.input
-    }
+    pub(crate) input: &'de [u8],
+}
 
+impl Deserializer<'_> {
     fn chunk<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
-        let (bytes, rest) = self.input.split_first_chunk().ok_or(DecodeError::UnexpectedEnd)?;
+        let (bytes, rest) = self.input.split_first_chunk().ok_or(DecodeError::Truncated)?;
         self.input = rest;
         Ok(*bytes)
     }
