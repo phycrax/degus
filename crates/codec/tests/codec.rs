@@ -3,7 +3,7 @@
 //! of the frame.
 
 use degus_codec::{
-    Accumulator, Address, Checksum, Content, FrameBuilder, Crc, DecodeError, EncodeError, Feed, Frame, MAX_FRAME,
+    Accumulator, Address, Checksum, Content, Crc, DecodeError, EncodeError, Feed, Frame, FrameBuilder, MAX_FRAME,
     Request, Response, Space,
 };
 use hex_literal::hex;

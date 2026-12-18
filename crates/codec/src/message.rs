@@ -1,6 +1,6 @@
 //! Commands and answers.
 
-use crate::{Checksum, Content, FrameBuilder, DecodeError, EncodeError, Frame};
+use crate::{Checksum, Content, DecodeError, EncodeError, Frame, FrameBuilder};
 
 const REGISTER: u8 = 0x80;
 const VP: u8 = 0x82;
