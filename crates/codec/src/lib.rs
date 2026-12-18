@@ -15,7 +15,7 @@ pub use accumulator::{Accumulator, Feed};
 pub use checksum::{Checksum, Crc};
 pub use error::{DecodeError, EncodeError};
 pub use frame::{Content, Frame, FrameBuilder};
-pub use message::{Address, Request, Response, Space};
+pub use message::{Address, Data, Request, Response, Space};
 
 /// Header bytes.
 pub(crate) const HEADER: [u8; 2] = [0x5A, 0xA5];

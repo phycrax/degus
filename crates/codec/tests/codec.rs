@@ -3,7 +3,7 @@
 //! of the frame.
 
 use degus_codec::{
-    Accumulator, Address, Checksum, Content, Crc, DecodeError, EncodeError, Feed, Frame, FrameBuilder, MAX_FRAME,
+    Accumulator, Address, Checksum, Content, Crc, Data, DecodeError, EncodeError, Feed, Frame, FrameBuilder, MAX_FRAME,
     Request, Response, Space,
 };
 use hex_literal::hex;
@@ -11,7 +11,7 @@ use hex_literal::hex;
 /// Builds `request`'s frame in `buf`.
 fn build_request(buf: &mut [u8], request: Request<'_>, crc: Option<Crc>) -> Result<Vec<u8>, EncodeError> {
     let frame = match request {
-        Request::Write { addr, data } => Request::write(buf, addr)?.push_bytes(data)?.build(crc)?,
+        Request::Write { addr, data } => Request::write(buf, addr)?.push_bytes(&data)?.build(crc)?,
         Request::Read { addr, len } => Request::read(buf, addr, len, crc)?,
     };
     Ok(frame.to_vec())
@@ -21,7 +21,7 @@ fn build_request(buf: &mut [u8], request: Request<'_>, crc: Option<Crc>) -> Resu
 fn build_response(buf: &mut [u8], response: Response<'_>, crc: Option<Crc>) -> Result<Vec<u8>, EncodeError> {
     let frame = match response {
         Response::Ack(space) => Response::ack(buf, space, crc)?,
-        Response::Data { addr, len, data } => Response::data(buf, addr, len)?.push_bytes(data)?.build(crc)?,
+        Response::Data { addr, len, data } => Response::data(buf, addr, len)?.push_bytes(&data)?.build(crc)?,
     };
     Ok(frame.to_vec())
 }
@@ -62,7 +62,7 @@ fn response(bytes: &[u8], crc: Option<Crc>) -> Response<'_> {
 fn speaks_the_guides_examples() {
     let write = Request::Write {
         addr: Address::Vp(0x1000),
-        data: &[0x31, 0x32],
+        data: Data::new(&[0x31, 0x32]),
     };
     let read = Request::Read {
         addr: Address::Vp(0x000F),
@@ -72,12 +72,12 @@ fn speaks_the_guides_examples() {
     let reply = Response::Data {
         addr: Address::Vp(0x000F),
         len: 1,
-        data: &[0x14, 0x10],
+        data: Data::new(&[0x14, 0x10]),
     };
     let upload = Response::Data {
         addr: Address::Vp(0x1001),
         len: 1,
-        data: &[0x00, 0x5A],
+        data: Data::new(&[0x00, 0x5A]),
     };
     let examples: [(Option<Crc>, [&[u8]; 5]); 2] = [
         (
@@ -125,20 +125,20 @@ fn speaks_the_guides_uart2_examples() {
         request(&close, Crc::on()),
         Request::Write {
             addr: Address::Vp(0x000C),
-            data: &hex!("5A00"),
+            data: Data::new(&hex!("5A00")),
         }
     );
     assert_eq!(
         request(&baud, Crc::on()),
         Request::Write {
             addr: Address::Vp(0x000C),
-            data: &hex!("5A00 001C"),
+            data: Data::new(&hex!("5A00 001C")),
         }
     );
     let version = Response::Data {
         addr: Address::Vp(0x000F),
         len: 1,
-        data: &hex!("6322"),
+        data: Data::new(&hex!("6322")),
     };
     assert_eq!(
         encode_response(version, Crc::on()),
@@ -170,7 +170,7 @@ fn round_trips_every_space() {
         for addr in addrs {
             let write = Request::Write {
                 addr,
-                data: &hex!("BEEF"),
+                data: Data::new(&hex!("BEEF")),
             };
             assert_eq!(request(&encode_request(write, crc), crc), write);
             let ack = Response::Ack(addr.space());
@@ -182,7 +182,11 @@ fn round_trips_every_space() {
         for (addr, data) in addrs.into_iter().zip(units) {
             let read = Request::Read { addr, len: 1 };
             assert_eq!(request(&encode_request(read, crc), crc), read);
-            let reply = Response::Data { addr, len: 1, data };
+            let reply = Response::Data {
+                addr,
+                len: 1,
+                data: Data::new(data),
+            };
             assert_eq!(response(&encode_response(reply, crc), crc), reply);
         }
     }
@@ -252,9 +256,21 @@ fn an_empty_write_decodes() {
         Request::decode(content(&framed(&hex!("82 1000")), Crc::off())),
         Ok(Request::Write {
             addr: Address::Vp(0x1000),
-            data: &[],
+            data: Data::new(&[]),
         })
     );
+}
+
+#[test]
+fn data_is_taken_from_the_front() {
+    let mut data = Data::new(&hex!("0007 1234 56"));
+    assert_eq!(data.take_bytes(2), Ok(&hex!("0007")[..]));
+    // Asking for more than is left takes nothing.
+    assert_eq!(data.take_bytes(4), Err(DecodeError::Truncated));
+    assert_eq!(*data, hex!("1234 56"));
+    assert_eq!(data.take_bytes(3), Ok(&hex!("1234 56")[..]));
+    assert!(data.is_empty());
+    assert_eq!(data.take_bytes(0), Ok(&[][..]));
 }
 
 #[test]
@@ -314,7 +330,7 @@ fn frames_stay_within_the_length_byte() {
     for (crc, fits) in [(Crc::off(), 126), (Crc::on(), 125)] {
         let write = |n: usize| Request::Write {
             addr: Address::Vp(0x1000),
-            data: &words[..2 * n],
+            data: Data::new(&words[..2 * n]),
         };
         let frame = encode_request(write(fits), crc);
         assert_eq!(frame.len(), MAX_FRAME);
@@ -328,7 +344,7 @@ fn frames_stay_within_the_length_byte() {
         let reply = |n: usize| Response::Data {
             addr: Address::Vp(0x1000),
             len: u8::try_from(n).unwrap(),
-            data: &words[..2 * n],
+            data: Data::new(&words[..2 * n]),
         };
         // 4 + 2 * fits (+ 2) = 254, one byte short of the most.
         assert_eq!(encode_response(reply(fits), crc).len(), MAX_FRAME - 1);
@@ -406,7 +422,7 @@ fn appends_the_data_in_pushes() {
         Response::Data {
             addr: Address::Vp(0x000F),
             len: 2,
-            data: &hex!("1410 6322"),
+            data: Data::new(&hex!("1410 6322")),
         }
     );
 }

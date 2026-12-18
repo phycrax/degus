@@ -50,7 +50,7 @@ degus-codec = "0.1"
 The host writes `0x3132` to VP `0x1000`, and the display acknowledges it.
 
 ```rust
-use degus_codec::{Accumulator, Address, Crc, Feed, Frame, Request, Response, Space};
+use degus_codec::{Accumulator, Address, Crc, Data, Feed, Frame, Request, Response, Space};
 
 // The host.
 let mut buf = [0u8; 64];
@@ -61,7 +61,7 @@ assert_eq!(*sent, [0x5A, 0xA5, 0x07, 0x82, 0x10, 0x00, 0x31, 0x32, 0xCC, 0x9B]);
 let (frame, _rest) = Frame::take_from_bytes(&sent)?;
 assert_eq!(
     Request::decode(frame.content(Crc::on())?)?,
-    Request::Write { addr: Address::Vp(0x1000), data: &[0x31, 0x32] },
+    Request::Write { addr: Address::Vp(0x1000), data: Data::new(&[0x31, 0x32]) },
 );
 let mut buf = [0u8; 64];
 let ack = Response::ack(&mut buf, Space::Vp, Crc::on())?;

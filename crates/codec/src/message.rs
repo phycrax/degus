@@ -1,5 +1,7 @@
 //! Commands and answers.
 
+use core::ops::Deref;
+
 use crate::{Checksum, Content, DecodeError, EncodeError, Frame, FrameBuilder};
 
 const REGISTER: u8 = 0x80;
@@ -126,8 +128,8 @@ pub enum Request<'a> {
     Write {
         /// Where the data goes.
         addr: Address,
-        /// The bytes to write.
-        data: &'a [u8],
+        /// The data to write.
+        data: Data<'a>,
     },
     /// A read of `len` units from `addr`.
     Read {
@@ -183,7 +185,7 @@ impl<'a> Request<'a> {
             let (&len, _) = rest.split_first().ok_or(DecodeError::Truncated)?;
             Ok(Request::Read { addr, len })
         } else {
-            Ok(Request::Write { addr, data: rest })
+            Ok(Request::Write { addr, data: Data(rest) })
         }
     }
 }
@@ -203,7 +205,7 @@ pub enum Response<'a> {
         /// The length of data, counted as units.
         len: u8,
         /// The data.
-        data: &'a [u8],
+        data: Data<'a>,
     },
 }
 
@@ -263,6 +265,62 @@ impl<'a> Response<'a> {
         }
         let (addr, rest) = Address::take(command, rest)?;
         let (&len, data) = rest.split_first().ok_or(DecodeError::Truncated)?;
-        Ok(Response::Data { addr, len, data })
+        Ok(Response::Data {
+            addr,
+            len,
+            data: Data(data),
+        })
+    }
+}
+
+/// The data of a write or of a response, as far as it has not been taken
+/// yet.
+///
+/// It derefs to the bytes not taken yet. [`take_bytes`](Self::take_bytes)
+/// takes bytes off its front, and `take`, with the `serde` feature, values.
+///
+/// ```
+/// use degus_codec::{Crc, Data, Frame, Response};
+///
+/// // The display's answer to a read of `0x1000`: two words.
+/// let answer = [0x5A, 0xA5, 0x08, 0x83, 0x10, 0x00, 0x02, 0x00, 0x07, 0x12, 0x34];
+/// let (frame, _rest) = Frame::take_from_bytes(&answer)?;
+/// let Response::Data { mut data, .. } = Response::decode(frame.content(Crc::off())?)? else {
+///     unreachable!();
+/// };
+/// assert_eq!(data.take_bytes(2)?, [0x00, 0x07]);
+/// assert_eq!(*data, [0x12, 0x34]);
+/// # Ok::<(), degus_codec::DecodeError>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Data<'a>(&'a [u8]);
+
+impl<'a> Data<'a> {
+    /// Wraps `bytes`, such as a copy of a response's data, so that they can be
+    /// taken as a request's or response's data are.
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Self {
+        Self(bytes)
+    }
+
+    /// Takes the next `n` bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`DecodeError::Truncated`] if fewer than `n` bytes are left. Nothing
+    /// is taken then.
+    pub fn take_bytes(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
+        let (bytes, rest) = self.0.split_at_checked(n).ok_or(DecodeError::Truncated)?;
+        self.0 = rest;
+        Ok(bytes)
+    }
+}
+
+impl Deref for Data<'_> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.0
     }
 }

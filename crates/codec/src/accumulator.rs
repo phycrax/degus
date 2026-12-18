@@ -33,7 +33,7 @@ use crate::{Checksum, Content, Crc, DecodeError, HEADER};
 ///     }
 /// }
 /// assert_eq!(requests, [
-///     "Write { addr: Vp(4096), data: [49, 50] }",
+///     "Write { addr: Vp(4096), data: Data([49, 50]) }",
 ///     "Read { addr: Vp(15), len: 1 }",
 /// ]);
 /// # Ok::<(), degus_codec::DecodeError>(())
