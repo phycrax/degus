@@ -55,7 +55,8 @@ fn write<T: Serialize>(vp: u16, value: &T, crc: Option<Crc>) -> Vec<u8> {
 fn answer<T: DeserializeOwned>(bytes: &[u8], crc: Option<Crc>) -> T {
     let (frame, rest) = Frame::take_from_bytes(bytes).unwrap();
     assert_eq!(rest, []);
-    let Response::Data { mut data, .. } = Response::decode(frame.content(crc).unwrap()).unwrap() else {
+    let content = frame.content(crc).unwrap();
+    let Response::Data { mut data, .. } = Response::decode(content).unwrap() else {
         panic!("not a data frame");
     };
     let value = data.take().unwrap();

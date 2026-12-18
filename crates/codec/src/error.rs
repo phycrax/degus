@@ -1,7 +1,7 @@
 /// An error from building a frame.
 ///
 /// `BadEnum`, `Unsupported` and `Custom` come from encoding a value into the
-/// frame, which only `FrameBuilder::push` does, with the `serde` feature.
+/// frame, which only [`FrameBuilder::push`](crate::FrameBuilder::push) does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum EncodeError {
@@ -33,7 +33,7 @@ pub enum EncodeError {
 /// An error from reading a frame.
 ///
 /// `BadBool`, `Unsupported` and `Invalid` come from decoding a value from a
-/// frame's data, which only `Data::take` does, with the `serde` feature.
+/// frame's data, which only [`Data::take`](crate::Data::take) does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DecodeError {

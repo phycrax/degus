@@ -190,7 +190,7 @@ impl<'a> Request<'a> {
     }
 }
 
-/// An response from the display to the host.
+/// A response from the display to the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Response<'a> {
@@ -264,20 +264,17 @@ impl<'a> Response<'a> {
             };
         }
         let (addr, rest) = Address::take(command, rest)?;
-        let (&len, data) = rest.split_first().ok_or(DecodeError::Truncated)?;
-        Ok(Response::Data {
-            addr,
-            len,
-            data: Data(data),
-        })
+        let (&len, rest) = rest.split_first().ok_or(DecodeError::Truncated)?;
+        let data = Data(rest);
+        Ok(Response::Data { addr, len, data })
     }
 }
 
 /// The data of a write or of a response, as far as it has not been taken
 /// yet.
 ///
-/// It derefs to the bytes not taken yet. [`take_bytes`](Self::take_bytes)
-/// takes bytes off its front, and `take`, with the `serde` feature, values.
+/// Take values off its front with [`take`](Self::take), or bytes with
+/// [`take_bytes`](Self::take_bytes). It derefs to the bytes not taken yet.
 ///
 /// ```
 /// use degus_codec::{Crc, Data, Frame, Response};
@@ -285,8 +282,9 @@ impl<'a> Response<'a> {
 /// // The display's answer to a read of `0x1000`: two words.
 /// let answer = [0x5A, 0xA5, 0x08, 0x83, 0x10, 0x00, 0x02, 0x00, 0x07, 0x12, 0x34];
 /// let (frame, _rest) = Frame::take_from_bytes(&answer)?;
-/// let Response::Data { mut data, .. } = Response::decode(frame.content(Crc::off())?)? else {
-///     unreachable!();
+/// let content = frame.content(Crc::off())?;
+/// let Response::Data { mut data, .. } = Response::decode(content)? else {
+///     unreachable!("the answer to a read is data");
 /// };
 /// assert_eq!(data.take_bytes(2)?, [0x00, 0x07]);
 /// assert_eq!(*data, [0x12, 0x34]);
@@ -319,31 +317,6 @@ impl<'a> Data<'a> {
     /// Takes the next value, laid out as it is in VP space; see
     /// [Values](crate#values).
     ///
-    /// ```
-    /// use degus_codec::Data;
-    /// use serde::Deserialize;
-    ///
-    /// /// `RTC` (`0x0010`), up to the seconds.
-    /// #[derive(Deserialize, Debug, PartialEq)]
-    /// struct Rtc {
-    ///     year: u8,
-    ///     month: u8,
-    ///     day: u8,
-    ///     weekday: u8,
-    ///     hour: u8,
-    ///     minute: u8,
-    ///     second: u8,
-    /// }
-    ///
-    /// // The data of the guide's answer to a read of the RTC.
-    /// let mut data = Data::new(&[0x13, 0x0A, 0x01, 0x00, 0x0B, 0x0C, 0x0D, 0x00]);
-    /// let rtc: Rtc = data.take()?;
-    /// assert_eq!((rtc.year, rtc.month, rtc.day), (0x13, 0x0A, 0x01));
-    /// // The RTC's last byte is unused.
-    /// assert_eq!(*data, [0x00]);
-    /// # Ok::<(), degus_codec::DecodeError>(())
-    /// ```
-    ///
     /// # Errors
     ///
     /// Nothing is taken if it fails, with:
@@ -355,8 +328,6 @@ impl<'a> Data<'a> {
     /// - [`DecodeError::Invalid`] if `T`'s `Deserialize` implementation
     ///   rejects the data, such as an enum given an index it has no variant
     ///   for.
-    #[cfg(feature = "serde")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
     pub fn take<T: serde::Deserialize<'a>>(&mut self) -> Result<T, DecodeError> {
         let mut deserializer = crate::de::Deserializer { input: self.0 };
         let value = T::deserialize(&mut deserializer)?;

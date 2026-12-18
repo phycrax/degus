@@ -24,9 +24,8 @@ a simulator. Both are part of [degus](https://github.com/phycrax/degus).
 ## Building frames
 
 `Request::read` and `Response::ack` build a whole frame. `Request::write` and `Response::data` start one and return a
-`FrameBuilder` to append the data, and `FrameBuilder::build` returns the frame.
-
-With the `serde` feature, `FrameBuilder::push` encodes a value into the frame, as described in [Values](#values).
+`FrameBuilder`: append values with `FrameBuilder::push`, or bytes with `FrameBuilder::push_bytes`, and
+`FrameBuilder::build` returns the frame.
 
 ## Reading frames
 
@@ -34,14 +33,54 @@ If a whole frame is in a slice, use `Frame::take_from_bytes` to split it off, an
 If a frame is being received in chunks, use `Accumulator` to collect content from the chunks as they arrive.
 Either way, `Request::decode` and `Response::decode` can read the content.
 
-The data of a `Request::Write` or a `Response::Data` is a `Data`, which derefs to the bytes not taken yet.
-`Data::take_bytes` takes bytes off its front, and with the `serde` feature, `Data::take` takes values.
+The data of a `Request::Write` or a `Response::Data` is a `Data`: take values off its front with `Data::take`, or bytes
+with `Data::take_bytes`. It derefs to the bytes not taken yet.
 
 ## Values
 
-With the `serde` feature, `FrameBuilder::push` encodes a value into a frame and `Data::take` decodes one from a frame's
-data, laid out as the value is in VP space: a run of 16-bit words, big-endian. A `u32` written to VP `0x1000` takes
-`0x1000` and `0x1001`, and a struct written to one VP fills the VPs after it, one field after the other.
+`FrameBuilder::push` encodes a value into a frame and `Data::take` decodes one from a frame's data, laid out as the
+value is in VP space: a run of 16-bit words, big-endian. A `u32` written to VP `0x1000` takes `0x1000` and `0x1001`,
+and a struct written to one VP fills the VPs after it, one field after the other.
+
+```rust
+use degus_codec::{Address, Crc, Data, Request};
+use serde::{Deserialize, Serialize};
+
+/// `PIC_Set` (`0x0084`): `5A 01`, then the page to show.
+#[derive(Serialize)]
+struct PicSet {
+    enable: u8,
+    mode: u8,
+    page: u16,
+}
+
+/// `RTC` (`0x0010`), up to the seconds.
+#[derive(Deserialize)]
+struct Rtc {
+    year: u8,
+    month: u8,
+    day: u8,
+    weekday: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+}
+
+// `enable` and `mode` share VP `0x0084`, and `page` fills `0x0085`.
+let mut buf = [0u8; 64];
+let frame = Request::write(&mut buf, Address::Vp(0x0084))?
+    .push(&PicSet { enable: 0x5A, mode: 0x01, page: 1 })?
+    .build(Crc::off())?;
+assert_eq!(*frame, [0x5A, 0xA5, 0x07, 0x82, 0x00, 0x84, 0x5A, 0x01, 0x00, 0x01]);
+
+// The data of the guide's answer to a read of the RTC.
+let mut data = Data::new(&[0x13, 0x0A, 0x01, 0x00, 0x0B, 0x0C, 0x0D, 0x00]);
+let rtc: Rtc = data.take()?;
+assert_eq!((rtc.year, rtc.month, rtc.day), (0x13, 0x0A, 0x01));
+// The RTC's last byte is unused.
+assert_eq!(*data, [0x00]);
+Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 - Integers and floats: their big-endian bytes. A `u8` or `i8` is half a word, so two of them fill one VP, the first in
   its high byte. A value that encodes to an odd number of bytes ends halfway through a VP.
@@ -74,19 +113,21 @@ degus-codec = "0.1"
 The host writes `0x3132` to VP `0x1000`, and the display acknowledges it.
 
 ```rust
-use degus_codec::{Accumulator, Address, Crc, Data, Feed, Frame, Request, Response, Space};
+use degus_codec::{Accumulator, Address, Crc, Feed, Frame, Request, Response, Space};
 
 // The host.
 let mut buf = [0u8; 64];
-let sent = Request::write(&mut buf, Address::Vp(0x1000))?.push_bytes(&[0x31, 0x32])?.build(Crc::on())?;
+let sent = Request::write(&mut buf, Address::Vp(0x1000))?.push(&0x3132_u16)?.build(Crc::on())?;
 assert_eq!(*sent, [0x5A, 0xA5, 0x07, 0x82, 0x10, 0x00, 0x31, 0x32, 0xCC, 0x9B]);
 
 // The display, with the whole frame in a slice.
 let (frame, _rest) = Frame::take_from_bytes(&sent)?;
-assert_eq!(
-    Request::decode(frame.content(Crc::on())?)?,
-    Request::Write { addr: Address::Vp(0x1000), data: Data::new(&[0x31, 0x32]) },
-);
+let content = frame.content(Crc::on())?;
+let Request::Write { addr, mut data } = Request::decode(content)? else {
+    unreachable!("the host sent a write");
+};
+assert_eq!(addr, Address::Vp(0x1000));
+assert_eq!(data.take::<u16>()?, 0x3132);
 let mut buf = [0u8; 64];
 let ack = Response::ack(&mut buf, Space::Vp, Crc::on())?;
 assert_eq!(*ack, [0x5A, 0xA5, 0x05, 0x82, 0x4F, 0x4B, 0xA5, 0xEF]);
@@ -111,8 +152,6 @@ Ok::<(), Box<dyn std::error::Error>>(())
 ## Features
 
 - `defmt`: implements `defmt::Format` for frames, messages and errors.
-- `serde`: adds `FrameBuilder::push` and `Data::take`, which encode values into frames and decode them from their data
-  with serde, as described in [Values](#values).
 
 ## Minimum supported Rust version
 

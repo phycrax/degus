@@ -1,16 +1,13 @@
 #![doc = include_str!("../README.md")]
 #![no_std]
 #![warn(missing_docs)]
-#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod accumulator;
 mod checksum;
-#[cfg(feature = "serde")]
 mod de;
 mod error;
 mod frame;
 mod message;
-#[cfg(feature = "serde")]
 mod ser;
 
 pub use accumulator::{Accumulator, Feed};

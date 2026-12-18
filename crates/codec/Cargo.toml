@@ -11,25 +11,17 @@ repository.workspace = true
 
 [package.metadata.docs.rs]
 all-features = true
-rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 crc.workspace = true
 defmt = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
+serde.workspace = true
 thiserror = { workspace = true, default-features = false }
 
 [dev-dependencies]
 hex-literal.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 
-[[test]]
-name = "values"
-required-features = ["serde"]
-
 [features]
 ## Derives `defmt::Format` for the public types.
 defmt = ["dep:defmt"]
-## Adds `FrameBuilder::push` and `Data::take`, which encode values into frames and decode them from their data,
-## with serde.
-serde = ["dep:serde"]

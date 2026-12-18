@@ -1,4 +1,4 @@
-//! TODO
+//! Whole frames, the content they carry, and building them in place.
 
 use core::ops::Deref;
 
@@ -15,14 +15,15 @@ pub(crate) const fn min_len(crc: bool) -> usize {
     MIN_CONTENT + if crc { CRC_LEN } else { 0 }
 }
 
-/// A whole frame.
+/// A whole frame, from the header to the CRC trailer, which derefs to its
+/// bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Frame<'a>(&'a [u8]);
 
 impl<'a> Frame<'a> {
-    /// Takes the frame from an input, checking its header and length
-    /// byte. Returns the frame and the remaining input.
+    /// Takes the frame off the start of `input`, checking its header and
+    /// length byte. Returns the frame and the rest of `input`.
     ///
     /// # Errors
     ///
@@ -62,18 +63,22 @@ impl Deref for Frame<'_> {
     }
 }
 
-/// A frame's content
+/// A frame's content, with the CRC trailer checked and removed, which derefs
+/// to its bytes.
+///
+/// Only [`Frame::content`] and an [`Accumulator`](crate::Accumulator) make
+/// one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Content<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Content<'a> {
-    /// Takes the content from `counted`, content bytes of a frame,
-    /// checking and stripping the CRC if there is one.
+    /// Takes the content from `content`, the bytes a frame's length byte
+    /// counts, checking and stripping the CRC trailer if there is one.
     ///
     /// # Errors
     ///
-    /// - [`DecodeError::BadLength`] if `counted` is too short for any frame.
+    /// - [`DecodeError::BadLength`] if `content` is too short for any frame.
     /// - [`DecodeError::BadCrc`] if the CRC does not match the content.
     pub(crate) fn new<K: Checksum>(content: &'a [u8], crc: Option<K>) -> Result<Self, DecodeError> {
         if content.len() < min_len(crc.is_some()) {
@@ -103,9 +108,10 @@ impl Deref for Content<'_> {
 /// buffer.
 ///
 /// [`Request::write`](crate::Request::write) and [`Response::data`](crate::Response::data)
-/// return one with the command and address already written. Append the data with
-/// [`push_bytes`](Self::push_bytes), or with `push` to encode a value with the
-/// `serde` feature, then [`build`](Self::build) returns the frame.
+/// return one with the command and address already written. Append values
+/// with [`push`](Self::push), or bytes with
+/// [`push_bytes`](Self::push_bytes), then [`build`](Self::build) returns the
+/// frame.
 ///
 /// ```
 /// use degus_codec::{Address, Crc, Request};
@@ -127,8 +133,8 @@ pub struct FrameBuilder<'b> {
 }
 
 impl<'b> FrameBuilder<'b> {
-    /// Starts the frame in a `buf`, allocates the room for the header and the
-    /// length byte.
+    /// Starts a frame in `buf`, leaving room for the header and the length
+    /// byte, which `build` fills in.
     ///
     /// # Errors
     ///
@@ -156,26 +162,6 @@ impl<'b> FrameBuilder<'b> {
     /// Appends `value`, laid out as it is in VP space; see
     /// [Values](crate#values).
     ///
-    /// ```
-    /// use degus_codec::{Address, Crc, Request};
-    /// use serde::Serialize;
-    ///
-    /// /// `PIC_Set` (`0x0084`): `5A 01`, then the page to show.
-    /// #[derive(Serialize)]
-    /// struct PicSet {
-    ///     enable: u8,
-    ///     mode: u8,
-    ///     page: u16,
-    /// }
-    ///
-    /// let mut buf = [0u8; 64];
-    /// let frame = Request::write(&mut buf, Address::Vp(0x0084))?
-    ///     .push(&PicSet { enable: 0x5A, mode: 0x01, page: 1 })?
-    ///     .build(Crc::off())?;
-    /// assert_eq!(*frame, [0x5A, 0xA5, 0x07, 0x82, 0x00, 0x84, 0x5A, 0x01, 0x00, 0x01]);
-    /// # Ok::<(), degus_codec::EncodeError>(())
-    /// ```
-    ///
     /// # Errors
     ///
     /// - [`EncodeError::FrameTooLong`] or [`EncodeError::BufferFull`], as for
@@ -186,16 +172,17 @@ impl<'b> FrameBuilder<'b> {
     ///   word.
     /// - [`EncodeError::Custom`] if the value's `Serialize` implementation
     ///   returns an error.
-    #[cfg(feature = "serde")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
     pub fn push<T: serde::Serialize + ?Sized>(self, value: &T) -> Result<Self, EncodeError> {
         let mut serializer = crate::ser::Serializer { output: self };
         value.serialize(&mut serializer)?;
         Ok(serializer.output)
     }
 
-    /// Appends `bytes` to the content, as [`push_bytes`](Self::push_bytes)
-    /// does.
+    /// Appends `bytes`.
+    ///
+    /// [`push_bytes`](Self::push_bytes) takes and returns the builder, so that
+    /// calls chain. `push`'s serializer can only reach the builder through the
+    /// `&mut` that serde calls it with, so it calls this instead.
     ///
     /// Not inlined, so that the code `push` generates for each type of value
     /// calls this one copy.
@@ -245,7 +232,7 @@ impl<'b> FrameBuilder<'b> {
         buf[..2].copy_from_slice(&HEADER);
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "`push_bytes` and the check above keep the content and the CRC trailer within the length byte"
+            reason = "`extend` and the check above keep the content and the CRC trailer within the length byte"
         )]
         {
             buf[2] = (end - OVERHEAD) as u8;

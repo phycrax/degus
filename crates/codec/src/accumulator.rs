@@ -9,7 +9,7 @@ use crate::{Checksum, Content, Crc, DecodeError, HEADER};
 /// Frames longer than the buffer are dropped with [`DecodeError::TooLarge`].
 ///
 /// ```
-/// use degus_codec::{Accumulator, Address, Crc, Feed, Request};
+/// use degus_codec::{Accumulator, Crc, Feed};
 ///
 /// let mut acc = Accumulator::new([0u8; 64], Crc::off());
 /// // A write and a read frame, split into chunks.
@@ -18,25 +18,21 @@ use crate::{Checksum, Content, Crc, DecodeError, HEADER};
 ///     &[0x00, 0x31, 0x32, 0x5A, 0xA5, 0x04],
 ///     &[0x83, 0x00, 0x0F, 0x01],
 /// ];
-/// let mut requests = Vec::new();
+/// let mut contents = Vec::new();
 /// for chunk in chunks {
 ///     let mut input = chunk;
 ///     loop {
 ///         input = match acc.feed(input) {
 ///             Feed::Consumed => break,
 ///             Feed::Content(content, rest) => {
-///                 requests.push(format!("{:?}", Request::decode(content)?));
+///                 contents.push(content.to_vec());
 ///                 rest
 ///             }
 ///             Feed::Error(_noise, rest) => rest,
 ///         };
 ///     }
 /// }
-/// assert_eq!(requests, [
-///     "Write { addr: Vp(4096), data: Data([49, 50]) }",
-///     "Read { addr: Vp(15), len: 1 }",
-/// ]);
-/// # Ok::<(), degus_codec::DecodeError>(())
+/// assert_eq!(contents, [vec![0x82, 0x10, 0x00, 0x31, 0x32], vec![0x83, 0x00, 0x0F, 0x01]]);
 /// ```
 #[derive(Debug)]
 pub struct Accumulator<B, K: Checksum = Crc> {
