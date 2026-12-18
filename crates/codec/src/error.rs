@@ -25,8 +25,7 @@ pub enum EncodeError {
     /// `Option`, a map or an enum variant that holds data.
     #[error("the value has no layout in VP space")]
     Unsupported,
-    /// The value's `Serialize` implementation returned an error. The message
-    /// it gave is not kept.
+    /// The value's `Serialize` implementation returned an error.
     #[error("the value failed to serialize")]
     Custom,
 }
