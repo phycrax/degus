@@ -1,12 +1,11 @@
-/// The CRC-16/MODBUS frames carry.
 const MODBUS: crc::Crc<u16> = crc::Crc::<u16>::new(&crc::CRC_16_MODBUS);
 
 /// Computes the CRC-16/MODBUS checksum of a frame's content.
 ///
-/// [`Crc`] computes it in software. Implement it to use a CRC peripheral
-/// instead.
+/// [`Crc`] computes it in software. Implement this trait to use a CRC peripheral instead. 
+/// Implementors should return the checksum as a plain little-endian `u16`.
 pub trait Checksum {
-    /// The checksum of `content`.
+    /// Returns the checksum of `content`.
     fn compute(&mut self, content: &[u8]) -> u16;
 }
 
@@ -16,19 +15,19 @@ impl<T: Checksum + ?Sized> Checksum for &mut T {
     }
 }
 
-/// CRC-16/MODBUS in software.
+/// Computes CRC-16/MODBUS with the [`crc`](https://docs.rs/crc) crate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Crc;
 
 impl Crc {
-    /// Frames carry a CRC trailer.
+    /// Returns `Some(Crc)`, for frames that carry CRC.
     #[must_use]
     pub const fn on() -> Option<Self> {
         Some(Self)
     }
 
-    /// Frames carry no checksum.
+    /// Returns `None`, for frames without CRC.
     #[must_use]
     pub const fn off() -> Option<Self> {
         None

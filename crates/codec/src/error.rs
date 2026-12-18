@@ -1,44 +1,48 @@
-/// Frame encoding failure.
+/// An error from building a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum EncodeError {
     /// The buffer is too short for the frame.
     #[error("the buffer is too short for the frame")]
     BufferFull,
-    /// The command, data and CRC take more than the length byte counts,
-    /// [`MAX_CONTENT`](crate::MAX_CONTENT) bytes.
-    #[error("the frame is longer than its length byte counts")]
+    /// The content and the CRC trailer are longer than the length byte can
+    /// count, 255 bytes.
+    #[error("the frame is longer than its length byte can count")]
     FrameTooLong,
-    /// Invalid op. Curve buffer is write only.
+    /// The content is shorter than 3 bytes, the shortest a frame can carry.
+    #[error("the content is too short for a frame")]
+    FrameTooShort,
+    /// A read of the curve buffer, which can only be written.
     #[error("the curve buffer is write only")]
     WriteOnly,
 }
 
-/// Frame decoding failure.
+/// An error from reading a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DecodeError {
-    /// Different header, compared to `5A A5`.
+    /// The input does not start with the header.
     #[error("no frame header")]
     BadHeader,
-    /// Length byte is too short for the command, address and CRC.
+    /// The length byte is too small for the shortest content.
     #[error("the length is too short for a frame")]
     BadLength,
-    /// Length byte is more than the [`Accumulator`](crate::Accumulator)'s buffer size.
+    /// The length byte is larger than the [`Accumulator`](crate::Accumulator)'s
+    /// buffer.
     #[error("the frame is longer than the buffer")]
     TooLarge,
     /// The CRC trailer does not match the content.
     #[error("the CRC does not match")]
     BadCrc,
-    /// A command that is not one of `0x80` to `0x87`, or `0x85`, a read of
-    /// the write-only curve buffer.
+    /// The command byte is not one the display uses.
     #[error("unknown command")]
     UnknownCommand,
-    /// A write's answer that is not `OK`.
+    /// The content has a write command, as an acknowledgement does, but does
+    /// not say `OK`.
     #[error("the acknowledgement is not OK")]
     BadAck,
-    /// The input ends before the frame does, or the frame before its
-    /// address, length or acknowledgement.
-    #[error("the frame ends early")]
+    /// The input ends before the frame does, or a frame's content ends before
+    /// the request or response in it does.
+    #[error("the frame or its content ends early")]
     Truncated,
 }

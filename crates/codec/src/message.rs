@@ -1,31 +1,30 @@
-//! What frames carry: the commands and answers.
+//! Commands and answers.
 
-use crate::{Checksum, DecodeError, EncodeError, FrameWriter, split};
+use crate::{Checksum, Content, FrameBuilder, DecodeError, EncodeError, Frame};
 
 const REGISTER: u8 = 0x80;
 const VP: u8 = 0x82;
 const CURVE: u8 = 0x84;
 const DWORD: u8 = 0x86;
 
-/// An address space. Each has a write command, and a read command one above
-/// it, except the curve buffer, which is write only.
+/// One of the display's address spaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Space {
-    /// The registers: `0x80`, `0x81`.
+    /// The registers, written with `0x80` and read with `0x81`.
     Register,
-    /// The variable (VP) space, by word: `0x82`, `0x83`.
+    /// The variable space, by word (VP), written with `0x82` and read with
+    /// `0x83`.
     Vp,
-    /// The curve buffer: `0x84`.
+    /// The curve buffer, written with `0x84`.
     Curve,
-    /// The variable space, by double word: `0x86`, `0x87`.
+    /// The variable space, by double word, written with `0x86` and read with
+    /// `0x87`.
     Dword,
 }
 
 impl Space {
-    /// The command that writes this space.
-    #[must_use]
-    pub const fn write_command(self) -> u8 {
+    const fn write_command(self) -> u8 {
         match self {
             Space::Register => REGISTER,
             Space::Vp => VP,
@@ -34,9 +33,7 @@ impl Space {
         }
     }
 
-    /// The command that reads this space, `None` for the curve buffer.
-    #[must_use]
-    pub const fn read_command(self) -> Option<u8> {
+    const fn read_command(self) -> Option<u8> {
         match self {
             Space::Curve => None,
             space => Some(space.write_command() + 1),
@@ -54,28 +51,27 @@ impl Space {
     }
 }
 
-/// Where a command writes or reads, as it follows the command in a frame.
+/// Where a read or write takes place, in one of the [address spaces](Space).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Address {
-    /// A register on a register page: `page reg`.
+    /// A register on a register page.
     Register {
         /// The register page.
         page: u8,
         /// The register on the page.
         reg: u8,
     },
-    /// A VP, a word of the variable space: 2 bytes.
+    /// A VP: a word of the variable space.
     Vp(u16),
-    /// The curve buffer channels to write to, one byte.
+    /// The curve buffer channels to write to.
     Curve(u8),
-    /// A double word of the variable space: 4 bytes.
+    /// A double word of the variable space.
     Dword(u32),
 }
 
 impl Address {
-    /// The address space.
-    #[must_use]
+    /// Returns the address space.
     pub const fn space(self) -> Space {
         match self {
             Address::Register { .. } => Space::Register,
@@ -85,7 +81,6 @@ impl Address {
         }
     }
 
-    /// Takes the address that follows `command` off `input`.
     fn take(command: u8, input: &[u8]) -> Result<(Self, &[u8]), DecodeError> {
         let space = Space::from_write_command(command & !1).ok_or(DecodeError::UnknownCommand)?;
         if command & 1 == 1 && space.read_command().is_none() {
@@ -112,73 +107,77 @@ impl Address {
         })
     }
 
-    /// Starts a frame with `command` and this address.
-    fn begin<K: Checksum>(
-        self,
-        command: u8,
-        buf: &mut [u8],
-        crc: Option<K>,
-    ) -> Result<FrameWriter<'_, K>, EncodeError> {
-        let mut writer = FrameWriter::new(buf, crc)?;
-        writer.push(&[command])?;
+    fn begin(self, command: u8, buf: &mut [u8]) -> Result<FrameBuilder<'_>, EncodeError> {
+        let writer = FrameBuilder::new(buf)?.push_bytes(&[command])?;
         match self {
-            Address::Register { page, reg } => writer.push(&[page, reg])?,
-            Address::Vp(vp) => writer.push(&vp.to_be_bytes())?,
-            Address::Curve(channels) => writer.push(&[channels])?,
-            Address::Dword(addr) => writer.push(&addr.to_be_bytes())?,
+            Address::Register { page, reg } => writer.push_bytes(&[page, reg]),
+            Address::Vp(vp) => writer.push_bytes(&vp.to_be_bytes()),
+            Address::Curve(channels) => writer.push_bytes(&[channels]),
+            Address::Dword(addr) => writer.push_bytes(&addr.to_be_bytes()),
         }
-        Ok(writer)
     }
 }
 
-/// A command from the host to the display.
-///
-/// The display answers a [`Write`](Request::Write) with
-/// [`Response::Ack`] and a [`Read`](Request::Read) with
-/// [`Response::Data`].
+/// A request from the host to the display.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Request<'a> {
-    /// Writes `data` from `addr` on: `0x80`, `0x82`, `0x84` or `0x86`.
+    /// A write of `data` to `addr`.
     Write {
         /// Where the data goes.
         addr: Address,
-        /// The bytes, big-endian.
+        /// The bytes to write.
         data: &'a [u8],
     },
-    /// Reads `len` units from `addr` on: `0x81`, `0x83` or `0x87`.
+    /// A read of `len` units from `addr`.
     Read {
         /// Where to read from.
         addr: Address,
-        /// How many units: bytes for registers, words for VPs, double words
-        /// for [`Address::Dword`].
+        /// How many units to read.
         len: u8,
     },
 }
 
 impl<'a> Request<'a> {
-    /// Takes the request framed at the start of `input` off it. Returns the
-    /// request and the input after its frame.
+    /// Begins a write to `addr` at the start of `buf`, and returns a
+    /// [`FrameBuilder`].
     ///
     /// # Errors
     ///
-    /// As [`split`] and [`from_content`](Self::from_content).
-    pub fn decode<K: Checksum>(input: &'a [u8], crc: Option<K>) -> Result<(Self, &'a [u8]), DecodeError> {
-        let (content, rest) = split(input, crc)?;
-        Ok((Self::from_content(content)?, rest))
+    /// [`EncodeError::BufferFull`] if `buf` is too short for the command and
+    /// address.
+    pub fn write(buf: &mut [u8], addr: Address) -> Result<FrameBuilder<'_>, EncodeError> {
+        addr.begin(addr.space().write_command(), buf)
     }
 
-    /// Reads the request a frame's content carries, as [`split`] or an
-    /// [`Accumulator`](crate::Accumulator) returns it.
+    /// Builds a read of `len` units from `addr` at the start of `buf`, and
+    /// returns its frame.
     ///
-    /// Bytes after a read's length are ignored.
+    /// Pass [`Crc::on()`](crate::Crc::on) or [`Crc::off()`](crate::Crc::off)
+    /// to match the display configuration.
     ///
     /// # Errors
     ///
-    /// [`DecodeError::UnknownCommand`], and [`DecodeError::Truncated`] if the
-    /// content ends before the address or a read's length.
-    pub fn from_content(content: &'a [u8]) -> Result<Self, DecodeError> {
-        let (&command, rest) = content.split_first().ok_or(DecodeError::Truncated)?;
+    /// - [`EncodeError::WriteOnly`] for the curve buffer.
+    /// - [`EncodeError::BufferFull`] if `buf` is too short for the frame.
+    pub fn read<K: Checksum>(buf: &mut [u8], addr: Address, len: u8, crc: Option<K>) -> Result<Frame<'_>, EncodeError> {
+        let command = addr.space().read_command().ok_or(EncodeError::WriteOnly)?;
+        addr.begin(command, buf)?.push_bytes(&[len])?.build(crc)
+    }
+
+    /// Reads the request in `content`.
+    ///
+    /// Requests go from the host to the display, so this is for code that
+    /// takes the display's place, such as a simulator. The host builds
+    /// requests with [`write`](Self::write) and [`read`](Self::read) instead,
+    /// and reads the answers with [`Response::decode`].
+    ///
+    /// # Errors
+    ///
+    /// - [`DecodeError::UnknownCommand`] if the command byte is unknown.
+    /// - [`DecodeError::Truncated`] if the content ends early.
+    pub fn decode(content: Content<'a>) -> Result<Self, DecodeError> {
+        let (&command, rest) = content.0.split_first().ok_or(DecodeError::Truncated)?;
         let (addr, rest) = Address::take(command, rest)?;
         if command & 1 == 1 {
             let (&len, _) = rest.split_first().ok_or(DecodeError::Truncated)?;
@@ -187,90 +186,73 @@ impl<'a> Request<'a> {
             Ok(Request::Write { addr, data: rest })
         }
     }
-
-    /// Builds the request's frame at the start of `buf` and returns it.
-    ///
-    /// # Errors
-    ///
-    /// [`EncodeError::WriteOnly`] for a read of the curve buffer, and as
-    /// [`FrameWriter::push`].
-    pub fn encode<'b, K: Checksum>(&self, buf: &'b mut [u8], crc: Option<K>) -> Result<&'b [u8], EncodeError> {
-        match *self {
-            Request::Write { addr, data } => {
-                let mut writer = Self::begin_write(buf, addr, crc)?;
-                writer.push(data)?;
-                Ok(writer.finish())
-            }
-            Request::Read { addr, len } => {
-                let command = addr.space().read_command().ok_or(EncodeError::WriteOnly)?;
-                let mut writer = addr.begin(command, buf, crc)?;
-                writer.push(&[len])?;
-                Ok(writer.finish())
-            }
-        }
-    }
-
-    /// Starts a write to `addr` at the start of `buf`, for the data to be
-    /// pushed in place.
-    ///
-    /// # Errors
-    ///
-    /// [`EncodeError::BufferFull`] if `buf` cannot hold the command and
-    /// address.
-    pub fn begin_write<K: Checksum>(
-        buf: &mut [u8],
-        addr: Address,
-        crc: Option<K>,
-    ) -> Result<FrameWriter<'_, K>, EncodeError> {
-        addr.begin(addr.space().write_command(), buf, crc)
-    }
 }
 
-/// A frame from the display to the host.
+/// An response from the display to the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Response<'a> {
-    /// The answer to a write: its command, then `OK`, such as `82 4F 4B`.
+    /// The response to a write. It names the address space written, but not
+    /// the address.
     Ack(Space),
-    /// The answer to a read, such as `83 vp len data`. With auto-upload on,
-    /// the display also sends one unasked for a VP a touch control changed.
+    /// The response to a read. With auto-upload on, the display also sends one
+    /// unasked when a touch control changes a VP.
     Data {
-        /// Where the data is from.
+        /// The address the data starts at.
         addr: Address,
-        /// How many units the frame says it carries: bytes for registers,
-        /// words for VPs, double words for [`Address::Dword`].
+        /// The length of data, counted as units.
         len: u8,
-        /// The bytes, big-endian, as many as the frame holds.
+        /// The data.
         data: &'a [u8],
     },
 }
 
 impl<'a> Response<'a> {
-    /// Takes the response framed at the start of `input` off it. Returns the
-    /// response and the input after its frame.
+    /// Builds the acknowledgement of a write to `space` at the start of
+    /// `buf`, and returns its frame.
+    ///
+    /// Pass [`Crc::on()`](crate::Crc::on) or [`Crc::off()`](crate::Crc::off)
+    /// to match the display configuration.
     ///
     /// # Errors
     ///
-    /// As [`split`] and [`from_content`](Self::from_content).
-    pub fn decode<K: Checksum>(input: &'a [u8], crc: Option<K>) -> Result<(Self, &'a [u8]), DecodeError> {
-        let (content, rest) = split(input, crc)?;
-        Ok((Self::from_content(content)?, rest))
+    /// [`EncodeError::BufferFull`] if `buf` is too short for the frame.
+    pub fn ack<K: Checksum>(buf: &mut [u8], space: Space, crc: Option<K>) -> Result<Frame<'_>, EncodeError> {
+        FrameBuilder::new(buf)?
+            .push_bytes(&[space.write_command(), b'O', b'K'])?
+            .build(crc)
     }
 
-    /// Reads the response a frame's content carries, as [`split`] or an
-    /// [`Accumulator`](crate::Accumulator) returns it.
-    ///
-    /// The data is taken as it is: whether it is `len` units long is up to
-    /// the caller.
+    /// Begins the response to a read of `len` units from `addr` at the start of
+    /// `buf`, and returns a [`FrameBuilder`] to append the data with.
     ///
     /// # Errors
     ///
-    /// [`DecodeError::UnknownCommand`], [`DecodeError::BadAck`] for a write
-    /// command followed by something other than `OK`, and
-    /// [`DecodeError::Truncated`] if the content ends before the
-    /// acknowledgement, the address or the length.
-    pub fn from_content(content: &'a [u8]) -> Result<Self, DecodeError> {
-        let (&command, rest) = content.split_first().ok_or(DecodeError::Truncated)?;
+    /// - [`EncodeError::WriteOnly`] for the curve buffer.
+    /// - [`EncodeError::BufferFull`] if `buf` is too short for the command,
+    ///   address and length.
+    pub fn data(buf: &mut [u8], addr: Address, len: u8) -> Result<FrameBuilder<'_>, EncodeError> {
+        let command = addr.space().read_command().ok_or(EncodeError::WriteOnly)?;
+        addr.begin(command, buf)?.push_bytes(&[len])
+    }
+
+    /// Reads the response in `content`.
+    ///
+    /// Responses go from the display to the host, so this is for the host: it
+    /// reads the answers to the host's requests and, with auto-upload on, the
+    /// [`Data`](Self::Data) the display sends unasked. Code that takes the
+    /// display's place builds responses with [`ack`](Self::ack) and
+    /// [`data`](Self::data) instead.
+    ///
+    /// # Errors
+    ///
+    /// - [`DecodeError::UnknownCommand`] if the command byte is not a write or
+    ///   read command.
+    /// - [`DecodeError::BadAck`] if an acknowledgement does not say `OK`.
+    /// - [`DecodeError::Truncated`] if the content ends before the address or
+    ///   the length.
+    pub fn decode(content: Content<'a>) -> Result<Self, DecodeError> {
+        let (&command, rest) = content.0.split_first().ok_or(DecodeError::Truncated)?;
         if let Some(space) = Space::from_write_command(command) {
             let (ack, _) = rest.split_first_chunk::<2>().ok_or(DecodeError::Truncated)?;
             return if ack == b"OK" {
@@ -282,47 +264,5 @@ impl<'a> Response<'a> {
         let (addr, rest) = Address::take(command, rest)?;
         let (&len, data) = rest.split_first().ok_or(DecodeError::Truncated)?;
         Ok(Response::Data { addr, len, data })
-    }
-
-    /// Builds the response's frame at the start of `buf` and returns it.
-    ///
-    /// # Errors
-    ///
-    /// [`EncodeError::WriteOnly`] for data from the curve buffer, and as
-    /// [`FrameWriter::push`].
-    pub fn encode<'b, K: Checksum>(&self, buf: &'b mut [u8], crc: Option<K>) -> Result<&'b [u8], EncodeError> {
-        match *self {
-            Response::Ack(space) => {
-                let mut writer = FrameWriter::new(buf, crc)?;
-                writer.push(&[space.write_command()])?;
-                writer.push(b"OK")?;
-                Ok(writer.finish())
-            }
-            Response::Data { addr, len, data } => {
-                let mut writer = Self::begin_data(buf, addr, len, crc)?;
-                writer.push(data)?;
-                Ok(writer.finish())
-            }
-        }
-    }
-
-    /// Starts data from `addr`, `len` units of it, at the start of `buf`, for
-    /// the data to be pushed in place.
-    ///
-    /// # Errors
-    ///
-    /// [`EncodeError::WriteOnly`] for the curve buffer, and
-    /// [`EncodeError::BufferFull`] if `buf` cannot hold the command, address
-    /// and length.
-    pub fn begin_data<K: Checksum>(
-        buf: &mut [u8],
-        addr: Address,
-        len: u8,
-        crc: Option<K>,
-    ) -> Result<FrameWriter<'_, K>, EncodeError> {
-        let command = addr.space().read_command().ok_or(EncodeError::WriteOnly)?;
-        let mut writer = addr.begin(command, buf, crc)?;
-        writer.push(&[len])?;
-        Ok(writer)
     }
 }

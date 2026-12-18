@@ -1,21 +1,18 @@
-use crate::frame::{check_crc, min_len};
-use crate::{Checksum, Crc, DecodeError, HEADER};
+use crate::frame::min_len;
+use crate::{Checksum, Content, Crc, DecodeError, HEADER};
 
-/// Collects frames from chunks of input, checking the header, length and CRC as bytes arrive.
+/// Collects frames from a stream of bytes that arrives in chunks
+/// and returns each frame's [`Content`].
 ///
-/// The buffer holds one frame's content and CRC: a buffer of
-/// [`MAX_CONTENT`](crate::MAX_CONTENT) bytes takes any frame. It can be
-/// owned `[u8; N]` or borrowed `&mut [u8]`.
-///
-/// Bytes outside a frame are reported one by one as
-/// [`DecodeError::BadHeader`], so noise on the line is dropped and the next
-/// frame still found.
+/// Pass each chunk to [`feed`](Self::feed) until it returns
+/// [`Feed::Consumed`]. A frame can be split across any number of chunks.
+/// Frames longer than the buffer are dropped with [`DecodeError::TooLarge`].
 ///
 /// ```
-/// use degus_codec::{Accumulator, Address, Crc, Feed, MAX_CONTENT, Request};
+/// use degus_codec::{Accumulator, Address, Crc, Feed, Request};
 ///
-/// let mut acc = Accumulator::new([0u8; MAX_CONTENT], Crc::off());
-/// // A write and a read, split where a UART might split them.
+/// let mut acc = Accumulator::new([0u8; 64], Crc::off());
+/// // A write and a read frame, split into chunks.
 /// let chunks: [&[u8]; 3] = [
 ///     &[0x5A, 0xA5, 0x05, 0x82, 0x10],
 ///     &[0x00, 0x31, 0x32, 0x5A, 0xA5, 0x04],
@@ -27,8 +24,8 @@ use crate::{Checksum, Crc, DecodeError, HEADER};
 ///     loop {
 ///         input = match acc.feed(input) {
 ///             Feed::Consumed => break,
-///             Feed::Frame(content, rest) => {
-///                 requests.push(format!("{:?}", Request::from_content(content)?));
+///             Feed::Content(content, rest) => {
+///                 requests.push(format!("{:?}", Request::decode(content)?));
 ///                 rest
 ///             }
 ///             Feed::Error(_noise, rest) => rest,
@@ -63,21 +60,23 @@ enum State {
     Content(u8),
 }
 
-/// What feeding an [`Accumulator`] came to.
+/// The result of [`Accumulator::feed`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Feed<'f, 'a> {
-    /// All input taken; the frame is not complete yet.
+    /// All of the input was taken, and no frame is complete yet.
     Consumed,
-    /// A frame is complete. Holds its content, the command and data with the
-    /// CRC checked and stripped, then the input after the frame.
-    Frame(&'f [u8], &'a [u8]),
-    /// The input is not a frame, or broke the one coming in, which is
-    /// dropped. Holds the input after the offending byte.
+    /// A frame is complete. Holds its content and the remaining input after it.
+    Content(Content<'f>, &'a [u8]),
+    /// The frame being collected failed a check and is dropped.
+    /// Holds the error and the remaining input.
     Error(DecodeError, &'a [u8]),
 }
 
 impl<B: AsRef<[u8]> + AsMut<[u8]>, K: Checksum> Accumulator<B, K> {
-    /// Collects frames into `buf`.
+    /// Creates an accumulator that collects frames into `buf`.
+    ///
+    /// `buf` can be owned, such as a `[u8; N]` or a `Vec<u8>`, or borrowed, such as a `&mut [u8]`.
+    /// Pass [`Crc::on()`] or [`Crc::off()`] to match the display configuration.
     pub const fn new(buf: B, crc: Option<K>) -> Self {
         Self {
             buf,
@@ -87,28 +86,27 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>, K: Checksum> Accumulator<B, K> {
         }
     }
 
-    /// Takes `input` until a frame is complete, the input breaks the frame,
-    /// or the input runs out.
+    /// Takes bytes from `input` until it completes a frame, finds an error or
+    /// runs out of input.
     pub fn feed<'a>(&mut self, mut input: &'a [u8]) -> Feed<'_, 'a> {
         while let Some((&byte, rest)) = input.split_first() {
             input = rest;
             match self.feed_byte(byte) {
-                Ok(None) => {}
-                Ok(Some(len)) => return Feed::Frame(&self.buf.as_ref()[..len], rest),
+                Ok(false) => {}
+                Ok(true) => {
+                    return match Content::new(&self.buf.as_ref()[..self.idx], self.crc.as_mut()) {
+                        Ok(content) => Feed::Content(content, rest),
+                        Err(error) => Feed::Error(error, rest),
+                    };
+                }
                 Err(error) => return Feed::Error(error, rest),
             }
         }
         Feed::Consumed
     }
 
-    /// Drops a partly received frame, as when the other end restarts.
-    pub fn reset(&mut self) {
-        self.idx = 0;
-        self.state = State::Idle;
-    }
-
-    /// Takes one byte. Returns the content's length once a frame is complete.
-    fn feed_byte(&mut self, byte: u8) -> Result<Option<usize>, DecodeError> {
+    /// Takes one byte. Returns whether a frame is complete.
+    fn feed_byte(&mut self, byte: u8) -> Result<bool, DecodeError> {
         match self.state {
             State::Idle if byte == HEADER[0] => self.state = State::Header,
             State::Idle => return Err(DecodeError::BadHeader),
@@ -138,11 +136,10 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>, K: Checksum> Accumulator<B, K> {
                     self.state = State::Content(left - 1);
                 } else {
                     self.state = State::Idle;
-                    let content = &self.buf.as_ref()[..self.idx];
-                    return check_crc(content, self.crc.as_mut()).map(|content| Some(content.len()));
+                    return Ok(true);
                 }
             }
         }
-        Ok(None)
+        Ok(false)
     }
 }
