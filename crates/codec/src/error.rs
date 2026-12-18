@@ -31,6 +31,9 @@ pub enum EncodeError {
 }
 
 /// An error from reading a frame.
+///
+/// `BadBool`, `Unsupported` and `Invalid` come from decoding a value from a
+/// frame's data, which only `Data::take` does, with the `serde` feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DecodeError {
@@ -54,8 +57,20 @@ pub enum DecodeError {
     /// not say `OK`.
     #[error("the acknowledgement is not OK")]
     BadAck,
-    /// The input ends before the frame does, or a frame's content ends before
-    /// the request or response in it does.
-    #[error("the frame or its content ends early")]
+    /// The input ends before the frame does, a frame's content before the
+    /// request or response in it does, or its data before what is taken from
+    /// it.
+    #[error("the frame, its content or its data ends early")]
     Truncated,
+    /// A `bool`'s word is neither 0 nor 1.
+    #[error("a bool that is neither 0 nor 1")]
+    BadBool,
+    /// The type has a part that has no layout in VP space, such as an
+    /// `Option`, a string or a sequence, which carries no length.
+    #[error("the type has no layout in VP space")]
+    Unsupported,
+    /// The type's `Deserialize` implementation rejected the data, such as an
+    /// enum given an index it has no variant for.
+    #[error("the data is no valid value of the type")]
+    Invalid,
 }
