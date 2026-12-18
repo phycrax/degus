@@ -1,12 +1,14 @@
-//! How values encode with `FrameBuilder::push`, and the system variable
-//! examples in DWIN's T5L DGUSII Application Development Guide (§5.1).
+//! How values encode with `FrameBuilder::push` and decode with `Data::take`,
+//! and the system variable examples in DWIN's T5L DGUSII Application
+//! Development Guide (§5.1).
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use degus_codec::{Address, Crc, EncodeError, MAX_FRAME, Request};
+use degus_codec::{Address, Crc, Data, DecodeError, EncodeError, Frame, MAX_FRAME, Request, Response};
 use hex_literal::hex;
-use serde::{Serialize, Serializer};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize, Serializer};
 
 /// What `value` encodes to: the data of a write to a VP, which follows the
 /// header, the length byte, the command and the address.
@@ -23,6 +25,20 @@ fn encodes<T: Serialize + Debug>(value: T, bytes: &[u8]) {
     assert_eq!(encode(&value).unwrap(), bytes, "{value:?}");
 }
 
+/// Takes a `T` that uses up `bytes`.
+fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, DecodeError> {
+    let mut data = Data::new(bytes);
+    let value = data.take()?;
+    assert_eq!(*data, [], "bytes are left after the value");
+    Ok(value)
+}
+
+/// `value` encodes to `bytes`, and `bytes` decode to `value`.
+fn round_trip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, bytes: &[u8]) {
+    assert_eq!(encode(&value).unwrap(), bytes, "{value:?}");
+    assert_eq!(decode::<T>(bytes), Ok(value));
+}
+
 /// A write of `value` to `vp`.
 fn write<T: Serialize>(vp: u16, value: &T, crc: Option<Crc>) -> Vec<u8> {
     let mut buf = [0; MAX_FRAME];
@@ -35,21 +51,33 @@ fn write<T: Serialize>(vp: u16, value: &T, crc: Option<Crc>) -> Vec<u8> {
     frame.to_vec()
 }
 
-#[test]
-fn numbers_are_big_endian() {
-    encodes(0x1234_u16, &hex!("1234"));
-    encodes(-2_i16, &hex!("FFFE"));
-    encodes(0x1234_5678_u32, &hex!("12345678"));
-    encodes(-100_000_i32, &hex!("FFFE7960"));
-    encodes(0x0102_0304_0506_0708_u64, &hex!("0102030405060708"));
-    encodes(-1_i64, &hex!("FFFFFFFFFFFFFFFF"));
-    encodes(1.5_f32, &hex!("3FC00000"));
-    encodes(-2.0_f64, &hex!("C000000000000000"));
-    encodes(0x12_u8, &hex!("12"));
-    encodes(-1_i8, &hex!("FF"));
+/// The data of one whole response, taken as a `T` that uses it up.
+fn answer<T: DeserializeOwned>(bytes: &[u8], crc: Option<Crc>) -> T {
+    let (frame, rest) = Frame::take_from_bytes(bytes).unwrap();
+    assert_eq!(rest, []);
+    let Response::Data { mut data, .. } = Response::decode(frame.content(crc).unwrap()).unwrap() else {
+        panic!("not a data frame");
+    };
+    let value = data.take().unwrap();
+    assert_eq!(*data, []);
+    value
 }
 
-#[derive(Debug, Serialize)]
+#[test]
+fn numbers_are_big_endian() {
+    round_trip(0x1234_u16, &hex!("1234"));
+    round_trip(-2_i16, &hex!("FFFE"));
+    round_trip(0x1234_5678_u32, &hex!("12345678"));
+    round_trip(-100_000_i32, &hex!("FFFE7960"));
+    round_trip(0x0102_0304_0506_0708_u64, &hex!("0102030405060708"));
+    round_trip(-1_i64, &hex!("FFFFFFFFFFFFFFFF"));
+    round_trip(1.5_f32, &hex!("3FC00000"));
+    round_trip(-2.0_f64, &hex!("C000000000000000"));
+    round_trip(0x12_u8, &hex!("12"));
+    round_trip(-1_i8, &hex!("FF"));
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct MyData {
     a_msb: u8,
     a_lsb: u8,
@@ -58,36 +86,51 @@ struct MyData {
 }
 
 /// dguscard's example: values written from `0x1000` on, each VP holding
-/// its own address.
+/// its own address, then taken back in the same order.
 #[test]
 fn values_fill_the_vps_one_after_the_other() {
-    let data = MyData {
-        a_msb: 0x10,
-        a_lsb: 0x07,
-        b: 0x1008,
-        c: 0x1009_100A,
-    };
     let values = (
         0x1000_u16,
         0x1001_1002_u32,
         0x1003_1004_1005_1006_u64,
-        data,
+        MyData {
+            a_msb: 0x10,
+            a_lsb: 0x07,
+            b: 0x1008,
+            c: 0x1009_100A,
+        },
         0x10_u8,
         0x0B_u8,
     );
-    encodes(
-        values,
-        &hex!("1000 1001 1002 1003 1004 1005 1006 1007 1008 1009 100A 100B"),
+    let bytes = hex!("1000 1001 1002 1003 1004 1005 1006 1007 1008 1009 100A 100B");
+    assert_eq!(encode(&values).unwrap(), bytes);
+
+    let mut data = Data::new(&bytes);
+    assert_eq!(data.take::<u16>(), Ok(0x1000));
+    assert_eq!(data.take::<u32>(), Ok(0x1001_1002));
+    assert_eq!(data.take::<u64>(), Ok(0x1003_1004_1005_1006));
+    assert_eq!(
+        data.take::<MyData>(),
+        Ok(MyData {
+            a_msb: 0x10,
+            a_lsb: 0x07,
+            b: 0x1008,
+            c: 0x1009_100A,
+        })
     );
+    assert_eq!(data.take::<(u8, u8)>(), Ok((0x10, 0x0B)));
+    assert_eq!(*data, []);
 }
 
 #[test]
 fn bools_are_words() {
-    encodes(true, &hex!("0001"));
-    encodes(false, &hex!("0000"));
+    round_trip(true, &hex!("0001"));
+    round_trip(false, &hex!("0000"));
+    assert_eq!(decode::<bool>(&hex!("0100")), Err(DecodeError::BadBool));
+    assert_eq!(decode::<bool>(&hex!("0002")), Err(DecodeError::BadBool));
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 enum Speed {
     Off,
     Low,
@@ -97,9 +140,10 @@ enum Speed {
 
 #[test]
 fn unit_variants_are_their_index() {
-    encodes(Speed::Off, &hex!("0000"));
-    encodes(Speed::Medium, &hex!("0002"));
-    encodes(Speed::High, &hex!("0003"));
+    round_trip(Speed::Off, &hex!("0000"));
+    round_trip(Speed::Medium, &hex!("0002"));
+    round_trip(Speed::High, &hex!("0003"));
+    assert_eq!(decode::<Speed>(&hex!("0004")), Err(DecodeError::Invalid));
 }
 
 #[test]
@@ -113,27 +157,25 @@ fn variant_indexes_fit_a_word() {
     assert_eq!(encode(&Far), Err(EncodeError::BadEnum));
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Page(u16);
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Nothing;
 
 #[test]
 fn newtypes_are_what_they_hold_and_units_are_nothing() {
-    encodes(Page(7), &hex!("0007"));
-    encodes((), &[]);
-    encodes(Nothing, &[]);
-    encodes((Nothing, Page(1), ()), &hex!("0001"));
+    round_trip(Page(7), &hex!("0007"));
+    round_trip((), &[]);
+    round_trip(Nothing, &[]);
+    round_trip((Nothing, Page(1), ()), &hex!("0001"));
 }
 
 #[test]
-fn arrays_and_sequences_are_their_elements() {
-    encodes([0x1234_u16, 0x5678, 0x9ABC], &hex!("1234 5678 9ABC"));
-    encodes([0xDE_u8, 0xAD, 0xBE, 0xEF], &hex!("DEADBEEF"));
-    encodes([Page(1), Page(2)], &hex!("0001 0002"));
-    encodes(&[1_u16, 2, 3][..], &hex!("0001 0002 0003"));
-    encodes(vec![Speed::Low, Speed::High], &hex!("0001 0003"));
+fn arrays_are_their_elements() {
+    round_trip([0x1234_u16, 0x5678, 0x9ABC], &hex!("1234 5678 9ABC"));
+    round_trip([0xDE_u8, 0xAD, 0xBE, 0xEF], &hex!("DEADBEEF"));
+    round_trip([Page(1), Page(2)], &hex!("0001 0002"));
 }
 
 /// Formats itself, as a version string would.
@@ -146,14 +188,21 @@ impl Serialize for Version {
     }
 }
 
+/// Sequences and texts carry no length, so they encode but do not decode.
 #[test]
-fn texts_are_their_utf8_bytes() {
+fn sequences_and_texts_only_encode() {
+    encodes(&[1_u16, 2, 3][..], &hex!("0001 0002 0003"));
+    encodes(vec![Speed::Low, Speed::High], &hex!("0001 0003"));
     encodes("Hi", b"Hi");
     encodes('é', &hex!("C3A9"));
     encodes(Version(6, 3), b"V6.3");
+
+    assert_eq!(decode::<Vec<u16>>(&hex!("0001 0002")), Err(DecodeError::Unsupported));
+    assert_eq!(Data::new(b"Hi").take::<&str>(), Err(DecodeError::Unsupported));
+    assert_eq!(Data::new(&hex!("C3A9")).take::<char>(), Err(DecodeError::Unsupported));
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 enum WithData {
     Newtype(u16),
     Tuple(u16, u16),
@@ -176,6 +225,15 @@ fn what_has_no_layout_fails() {
     assert_eq!(encode(&WithData::Tuple(1, 2)), Err(EncodeError::Unsupported));
     assert_eq!(encode(&WithData::Struct { a: 1 }), Err(EncodeError::Unsupported));
     assert_eq!(encode(&Skipping { a: None, b: 1 }), Err(EncodeError::Unsupported));
+
+    assert_eq!(decode::<Option<u16>>(&hex!("0001")), Err(DecodeError::Unsupported));
+    assert_eq!(
+        decode::<BTreeMap<u16, u16>>(&hex!("0001 0002")),
+        Err(DecodeError::Unsupported)
+    );
+    for index in [hex!("0000 0001"), hex!("0001 0001"), hex!("0002 0001")] {
+        assert_eq!(decode::<WithData>(&index), Err(DecodeError::Unsupported));
+    }
 }
 
 /// A VP write without a CRC carries up to 252 bytes of data, 126 words.
@@ -197,6 +255,12 @@ fn values_stop_at_the_length_byte_and_the_buffer() {
 }
 
 #[test]
+fn values_stop_at_the_end_of_the_data() {
+    assert_eq!(decode::<u32>(&hex!("0001")), Err(DecodeError::Truncated));
+    assert_eq!(decode::<u16>(&[]), Err(DecodeError::Truncated));
+}
+
+#[test]
 fn values_follow_what_is_pushed_before_them() {
     let mut buf = [0; MAX_FRAME];
     let frame = Request::write(&mut buf, Address::Vp(0x1000))
@@ -210,6 +274,26 @@ fn values_follow_what_is_pushed_before_them() {
         .build(Crc::off())
         .unwrap();
     assert_eq!(*frame, hex!("5AA5 0B 82 1000 0001 12345678 0002"));
+}
+
+#[test]
+fn values_and_bytes_are_taken_in_turn() {
+    let mut data = Data::new(&hex!("0001 12345678 0002"));
+    assert_eq!(data.take_bytes(2), Ok(&hex!("0001")[..]));
+    assert_eq!(data.take::<u32>(), Ok(0x1234_5678));
+    assert_eq!(data.take_bytes(2), Ok(&hex!("0002")[..]));
+    assert_eq!(*data, []);
+}
+
+#[test]
+fn a_failed_take_takes_nothing() {
+    let bytes = hex!("0001 0005");
+    let mut data = Data::new(&bytes);
+    assert_eq!(data.take::<(u16, bool)>(), Err(DecodeError::BadBool));
+    assert_eq!(*data, bytes);
+    assert_eq!(data.take::<(u16, u32)>(), Err(DecodeError::Truncated));
+    assert_eq!(*data, bytes);
+    assert_eq!(data.take::<u32>(), Ok(0x0001_0005));
 }
 
 /// `PIC_Set` (`0x0084`): `5A`, the mode, then the page.
@@ -230,7 +314,7 @@ struct MusicPlay {
 }
 
 /// `RTC` (`0x0010`).
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Rtc {
     year: u8,
     month: u8,
@@ -290,6 +374,12 @@ fn speaks_the_guides_system_variable_examples() {
         write(0x0010, &rtc, Crc::off()),
         hex!("5AA5 0B 82 0010 130A 0100 0B0C 0D00")
     );
+    assert_eq!(
+        answer::<Rtc>(&hex!("5AA5 0C 83 0010 04 130A 0100 0B0C 0D00"), Crc::off()),
+        rtc
+    );
+    // `PIC_Now` (`0x0014`): page 7.
+    assert_eq!(answer::<Page>(&hex!("5AA5 06 83 0014 01 0007"), Crc::off()), Page(7));
 
     // UART2 configuration (`0x000C`): turning the CRC off, sent with one.
     assert_eq!(
