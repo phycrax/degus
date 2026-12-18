@@ -1,4 +1,7 @@
 /// An error from building a frame.
+///
+/// `BadEnum`, `Unsupported` and `Custom` come from encoding a value into the
+/// frame, which only `FrameBuilder::push` does, with the `serde` feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum EncodeError {
@@ -15,6 +18,17 @@ pub enum EncodeError {
     /// A read of the curve buffer, which can only be written.
     #[error("the curve buffer is write only")]
     WriteOnly,
+    /// An enum variant's index is larger than a word can hold.
+    #[error("the variant index is more than a word holds")]
+    BadEnum,
+    /// The value has a part that has no layout in VP space, such as an
+    /// `Option`, a map or an enum variant that holds data.
+    #[error("the value has no layout in VP space")]
+    Unsupported,
+    /// The value's `Serialize` implementation returned an error. The message
+    /// it gave is not kept.
+    #[error("the value failed to serialize")]
+    Custom,
 }
 
 /// An error from reading a frame.
