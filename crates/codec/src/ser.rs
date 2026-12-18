@@ -1,56 +1,20 @@
-//! Values into bytes.
+//! Values into the frame, for [`FrameBuilder::push`].
 
-use core::fmt;
+use core::fmt::{self, Display};
 
 use serde::ser::{self, Impossible, Serialize};
 
-use crate::EncodeError;
+use crate::{EncodeError, FrameBuilder};
 
-/// Where the serializer puts the bytes.
-pub(crate) trait Output {
-    fn extend(&mut self, bytes: &[u8]) -> Result<(), EncodeError>;
-}
-
-/// Bytes written into a slice, from its start on.
-pub(crate) struct Slice<'b> {
-    buf: &'b mut [u8],
-    len: usize,
-}
-
-impl<'b> Slice<'b> {
-    pub(crate) fn new(buf: &'b mut [u8]) -> Self {
-        Self { buf, len: 0 }
-    }
-
-    /// The bytes written.
-    pub(crate) fn finish(self) -> &'b mut [u8] {
-        &mut self.buf[..self.len]
+impl ser::Error for EncodeError {
+    fn custom<T: Display>(_msg: T) -> Self {
+        Self::Custom
     }
 }
 
-impl Output for Slice<'_> {
-    #[inline(never)]
-    fn extend(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
-        let end = self.len + bytes.len();
-        let slot = self.buf.get_mut(self.len..end).ok_or(EncodeError::BufferFull)?;
-        slot.copy_from_slice(bytes);
-        self.len = end;
-        Ok(())
-    }
-}
-
-/// Counts the bytes instead of keeping them.
-pub(crate) struct Count(pub(crate) usize);
-
-impl Output for Count {
-    fn extend(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
-        self.0 += bytes.len();
-        Ok(())
-    }
-}
-
-pub(crate) struct Serializer<O> {
-    pub(crate) output: O,
+/// Appends a value's bytes to the frame being built.
+pub(crate) struct Serializer<'b> {
+    pub(crate) output: FrameBuilder<'b>,
 }
 
 /// Serializer methods that write a number's big-endian bytes.
@@ -62,7 +26,7 @@ macro_rules! big_endian {
     )*};
 }
 
-impl<O: Output> ser::Serializer for &mut Serializer<O> {
+impl ser::Serializer for &mut Serializer<'_> {
     type Ok = ();
     type Error = EncodeError;
 
@@ -105,12 +69,12 @@ impl<O: Output> ser::Serializer for &mut Serializer<O> {
 
     /// Writes the text as [`serialize_str`](Self::serialize_str) would,
     /// without a buffer for it.
-    fn collect_str<T: fmt::Display + ?Sized>(self, value: &T) -> Result<(), EncodeError> {
-        struct Text<'a, O> {
-            output: &'a mut O,
+    fn collect_str<T: Display + ?Sized>(self, value: &T) -> Result<(), EncodeError> {
+        struct Text<'a, 'b> {
+            output: &'a mut FrameBuilder<'b>,
             error: Option<EncodeError>,
         }
-        impl<O: Output> fmt::Write for Text<'_, O> {
+        impl fmt::Write for Text<'_, '_> {
             fn write_str(&mut self, s: &str) -> fmt::Result {
                 self.output.extend(s.as_bytes()).map_err(|error| {
                     self.error = Some(error);
@@ -213,7 +177,7 @@ impl<O: Output> ser::Serializer for &mut Serializer<O> {
     }
 }
 
-impl<O: Output> ser::SerializeSeq for &mut Serializer<O> {
+impl ser::SerializeSeq for &mut Serializer<'_> {
     type Ok = ();
     type Error = EncodeError;
 
@@ -226,7 +190,7 @@ impl<O: Output> ser::SerializeSeq for &mut Serializer<O> {
     }
 }
 
-impl<O: Output> ser::SerializeTuple for &mut Serializer<O> {
+impl ser::SerializeTuple for &mut Serializer<'_> {
     type Ok = ();
     type Error = EncodeError;
 
@@ -239,7 +203,7 @@ impl<O: Output> ser::SerializeTuple for &mut Serializer<O> {
     }
 }
 
-impl<O: Output> ser::SerializeTupleStruct for &mut Serializer<O> {
+impl ser::SerializeTupleStruct for &mut Serializer<'_> {
     type Ok = ();
     type Error = EncodeError;
 
@@ -252,7 +216,7 @@ impl<O: Output> ser::SerializeTupleStruct for &mut Serializer<O> {
     }
 }
 
-impl<O: Output> ser::SerializeStruct for &mut Serializer<O> {
+impl ser::SerializeStruct for &mut Serializer<'_> {
     type Ok = ();
     type Error = EncodeError;
 

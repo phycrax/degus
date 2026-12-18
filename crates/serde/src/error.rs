@@ -1,30 +1,5 @@
 use core::fmt::Display;
 
-/// Encoding failure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum EncodeError {
-    /// The buffer is too short for the value.
-    #[error("the buffer is too short for the value")]
-    BufferFull,
-    /// An enum variant's index is more than a word holds.
-    #[error("the variant index is more than a word holds")]
-    BadEnum,
-    /// The value has a part VP space has no layout for, such as an
-    /// `Option`, a map or an enum variant with data.
-    #[error("the value has no layout in VP space")]
-    Unsupported,
-    /// The value's `Serialize` reported an error.
-    #[error("the value failed to serialize")]
-    Custom,
-}
-
-impl serde::ser::Error for EncodeError {
-    fn custom<T: Display>(_msg: T) -> Self {
-        Self::Custom
-    }
-}
-
 /// Decoding failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]

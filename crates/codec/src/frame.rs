@@ -104,7 +104,8 @@ impl Deref for Content<'_> {
 ///
 /// [`Request::write`](crate::Request::write) and [`Response::data`](crate::Response::data)
 /// return one with the command and address already written. Append the data with
-/// [`push_bytes`](Self::push_bytes), then [`build`](Self::build) returns the frame.
+/// [`push_bytes`](Self::push_bytes), or with `push` to encode a value with the
+/// `serde` feature, then [`build`](Self::build) returns the frame.
 ///
 /// ```
 /// use degus_codec::{Address, Crc, Request};
@@ -148,7 +149,85 @@ impl<'b> FrameBuilder<'b> {
     ///   length byte can count.
     /// - [`EncodeError::BufferFull`] if the buffer cannot hold it.
     pub fn push_bytes(mut self, bytes: &[u8]) -> Result<Self, EncodeError> {
-        // `new` and `push_bytes` keep `end` within both bounds.
+        self.extend(bytes)?;
+        Ok(self)
+    }
+
+    /// Appends `value`, encoded as it is laid out in VP space.
+    ///
+    /// VP space is a run of 16-bit words, big-endian: a `u32` written to VP
+    /// `0x1000` takes `0x1000` and `0x1001`. A value encodes as the bytes it
+    /// takes from its VP on, so a struct written to one VP fills the VPs
+    /// after it, one field after the other.
+    ///
+    /// ```
+    /// use degus_codec::{Address, Crc, Request};
+    /// use serde::Serialize;
+    ///
+    /// /// `PIC_Set` (`0x0084`): `5A 01`, then the page to show.
+    /// #[derive(Serialize)]
+    /// struct PicSet {
+    ///     enable: u8,
+    ///     mode: u8,
+    ///     page: u16,
+    /// }
+    ///
+    /// let mut buf = [0u8; 64];
+    /// let frame = Request::write(&mut buf, Address::Vp(0x0084))?
+    ///     .push(&PicSet { enable: 0x5A, mode: 0x01, page: 1 })?
+    ///     .build(Crc::off())?;
+    /// assert_eq!(*frame, [0x5A, 0xA5, 0x07, 0x82, 0x00, 0x84, 0x5A, 0x01, 0x00, 0x01]);
+    /// # Ok::<(), degus_codec::EncodeError>(())
+    /// ```
+    ///
+    /// # How values encode
+    ///
+    /// - Integers and floats: their big-endian bytes. A `u8` or `i8` is half a
+    ///   word, so two of them fill one VP, the first in its high byte. A value
+    ///   that encodes to an odd number of bytes ends halfway through a VP.
+    /// - `bool`: a word, 0 for `false` and 1 for `true`.
+    /// - Structs, tuples, tuple structs and arrays: their fields in order, with
+    ///   nothing between them. Newtypes: what they hold. `()` and unit structs:
+    ///   nothing.
+    /// - Enums: unit variants only, as a word that holds the variant's index.
+    ///   **The index is the variant's position in the declaration, not its
+    ///   discriminant**: `enum Mode { Off = 3, On = 7 }` encodes `On` as 1. To
+    ///   encode the discriminants instead, such as for key codes, derive
+    ///   `Serialize` with [`serde_repr`](https://docs.rs/serde_repr) on a
+    ///   `#[repr(u16)]` enum, so that each value takes a whole word.
+    /// - Strings and `char`s: their UTF-8 bytes. Byte slices: their bytes.
+    ///   Neither carries a length or an end marker.
+    /// - Sequences, such as slices: their elements, without a count.
+    ///
+    /// `Option`s, maps, enum variants that hold data, and fields skipped at run
+    /// time with `#[serde(skip_serializing_if)]` have no layout in VP space.
+    ///
+    /// # Errors
+    ///
+    /// - [`EncodeError::FrameTooLong`] or [`EncodeError::BufferFull`], as for
+    ///   [`push_bytes`](Self::push_bytes).
+    /// - [`EncodeError::Unsupported`] if the value has a part that has no
+    ///   layout in VP space.
+    /// - [`EncodeError::BadEnum`] if an enum variant's index does not fit in a
+    ///   word.
+    /// - [`EncodeError::Custom`] if the value's `Serialize` implementation
+    ///   returns an error.
+    #[cfg(feature = "serde")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+    pub fn push<T: serde::Serialize + ?Sized>(self, value: &T) -> Result<Self, EncodeError> {
+        let mut serializer = crate::ser::Serializer { output: self };
+        value.serialize(&mut serializer)?;
+        Ok(serializer.output)
+    }
+
+    /// Appends `bytes` to the content, as [`push_bytes`](Self::push_bytes)
+    /// does.
+    ///
+    /// Not inlined, so that the code `push` generates for each type of value
+    /// calls this one copy.
+    #[inline(never)]
+    pub(crate) fn extend(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
+        // `new` and `extend` keep `end` within both bounds.
         if bytes.len() > MAX_LEN - (self.end - OVERHEAD) {
             return Err(EncodeError::FrameTooLong);
         }
@@ -158,7 +237,7 @@ impl<'b> FrameBuilder<'b> {
         let end = self.end + bytes.len();
         self.buf[self.end..end].copy_from_slice(bytes);
         self.end = end;
-        Ok(self)
+        Ok(())
     }
 
     /// Appends the CRC if `crc` is `Some`, fills in the header and

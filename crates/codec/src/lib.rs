@@ -1,17 +1,20 @@
 #![doc = include_str!("../README.md")]
 #![no_std]
 #![warn(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod accumulator;
 mod checksum;
 mod error;
 mod frame;
 mod message;
+#[cfg(feature = "serde")]
+mod ser;
 
 pub use accumulator::{Accumulator, Feed};
 pub use checksum::{Checksum, Crc};
 pub use error::{DecodeError, EncodeError};
-pub use frame::{Content, FrameBuilder, Frame};
+pub use frame::{Content, Frame, FrameBuilder};
 pub use message::{Address, Request, Response, Space};
 
 /// Header bytes.

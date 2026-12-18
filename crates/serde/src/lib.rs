@@ -73,37 +73,10 @@
 
 mod de;
 mod error;
-mod ser;
 
 pub use de::Deserializer;
-pub use error::{DecodeError, EncodeError};
-use ser::{Count, Serializer, Slice};
-use serde::{Deserialize, Serialize};
-
-/// Encodes `value` at the start of `buf` and returns the bytes it takes.
-///
-/// # Errors
-///
-/// [`EncodeError::BufferFull`] if `buf` is too short, and the other
-/// [`EncodeError`]s for a value without a layout in VP space.
-pub fn to_slice<'b, T: Serialize + ?Sized>(value: &T, buf: &'b mut [u8]) -> Result<&'b mut [u8], EncodeError> {
-    let mut serializer = Serializer {
-        output: Slice::new(buf),
-    };
-    value.serialize(&mut serializer)?;
-    Ok(serializer.output.finish())
-}
-
-/// The number of bytes `value` encodes to.
-///
-/// # Errors
-///
-/// As [`to_slice`], except that there is no buffer to fill.
-pub fn encoded_len<T: Serialize + ?Sized>(value: &T) -> Result<usize, EncodeError> {
-    let mut serializer = Serializer { output: Count(0) };
-    value.serialize(&mut serializer)?;
-    Ok(serializer.output.0)
-}
+pub use error::DecodeError;
+use serde::Deserialize;
 
 /// Decodes a `T` that takes all of `bytes`.
 ///

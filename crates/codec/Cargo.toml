@@ -1,7 +1,7 @@
 [package]
 name = "degus-codec"
 version = "0.1.0"
-description = "Builds and parses the UART frames of DWIN T5L displays"
+description = "Builds and parses the UART frames of DWIN T5L displays, and encodes VP values with serde"
 keywords = ["dwin", "dgus", "t5l", "hmi", "uart"]
 categories = ["embedded", "no-std", "encoding", "hardware-support"]
 edition.workspace = true
@@ -9,14 +9,22 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
 [dependencies]
 crc.workspace = true
 defmt = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 thiserror = { workspace = true, default-features = false }
 
 [dev-dependencies]
 hex-literal.workspace = true
+serde = { workspace = true, features = ["derive", "std"] }
 
 [features]
 ## Derives `defmt::Format` for the public types.
 defmt = ["dep:defmt"]
+## Adds `FrameBuilder::push`, which encodes a value into the frame with serde.
+serde = ["dep:serde"]
