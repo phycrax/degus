@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/*"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,7 +13,6 @@ repository = "https://github.com/phycrax/degus"
 degus-codec = { version = "0.1.0", path = "crates/codec" }
 degus-config = { path = "crates/config" }
 degus-controls = { path = "crates/controls" }
-degus-driver = { version = "0.1.0", path = "crates/driver" }
 degus-font = { path = "crates/font", default-features = false }
 degus-glyph = { path = "crates/glyph" }
 degus-icl = { path = "crates/icl" }
