@@ -31,8 +31,8 @@ A typical product has three crates:
 - **The panel**, a program depending on `ui` and `degus-set`. It builds
   the icon and audio libraries from images and sounds, places the controls
   on the pages, checks the result and writes `DWIN_SET`.
-- **The firmware**, depending on `ui` and `degus-driver`, which talks to
-  the display over its UART.
+- **The firmware**, depending on `ui` and `degus-codec`, which builds and
+  parses the frames it exchanges with the display over its UART.
 
 Because both sides take their VPs from `ui`, the panel and the firmware
 cannot disagree about them.
@@ -222,23 +222,20 @@ panel of the app's own.
 
 ## Talking to the display
 
-`degus-driver` is the firmware's side of the UART link, for async firmware
-with `embassy-sync` and `embedded-io-async`. It is `no_std`.
+`degus-codec` is the firmware's side of the UART link. It builds and
+parses the frames and leaves the UART to the firmware, blocking or async.
+It is `no_std`.
 
-- `Display::write` writes a value to a VP and waits for the display's
-  acknowledgement; `Display::read` reads a value back. Values are encoded
-  with serde: numbers big-endian, `bool` and unit enum variants as a word,
-  and a struct as its fields over the VPs that follow.
-- A `Runner` reads the UART, matches each answer to the request waiting
-  for it, and hands the display's uploads, such as a VP a touch control
-  changed, to a router.
-- A request can be cancelled, as by a timeout, and the driver is ready for
-  the next one. The display may still answer it late; the driver's
-  documentation says which request then takes the answer.
-
-`examples/fan` drives a panel from a PC's serial port. Underneath,
-`degus-codec` encodes the frames and, with serde, the values in them; it
-works on its own, without the driver.
+- `Request::write` and `Request::read` build the frames the firmware
+  sends. Values are encoded with serde: numbers big-endian, `bool` and
+  unit enum variants as a word, and a struct as its fields over the VPs
+  that follow.
+- An `Accumulator` collects the display's frames from the UART's bytes as
+  they arrive, and `Response::decode` reads them: acknowledgements,
+  answers to reads, and uploads, such as a VP a touch control changed.
+- Matching the answers to the requests is up to the firmware. An
+  acknowledgement names only the address space written, not the address,
+  and the answer to a read is framed as an upload is.
 
 ## With coding agents
 
@@ -261,7 +258,7 @@ either side.
 The panel depends on `degus-set` alone, which re-exports the format crates
 as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 `degus_set::config` and `degus_set::font`. The firmware depends on
-`degus-driver`.
+`degus-codec`.
 
 | Crate | |
 |-------|---|
@@ -275,7 +272,6 @@ as `degus_set::icl`, `degus_set::wae`, `degus_set::controls`,
 | `degus-config` | `T5LCFG.CFG`. |
 | `degus-font` | Gray and bitmap fonts, of one size and multi-size: drawn, read and written. |
 | `degus-glyph` | Draws TrueType and OpenType glyphs for the fonts. |
-| `degus-driver` | The firmware's side of the UART link, async. `no_std`. |
 | `degus-codec` | UART frames, for either end of the link, and the VP values in them, with serde. `no_std`. |
 
 degus is an independent project, not affiliated with DWIN Technology.
