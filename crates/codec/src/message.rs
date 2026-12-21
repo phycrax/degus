@@ -295,13 +295,6 @@ impl<'a> Response<'a> {
 pub struct Data<'a>(&'a [u8]);
 
 impl<'a> Data<'a> {
-    /// Wraps `bytes`, such as a copy of a response's data, so that they can be
-    /// taken as a request's or response's data are.
-    #[must_use]
-    pub const fn new(bytes: &'a [u8]) -> Self {
-        Self(bytes)
-    }
-
     /// Takes the next `n` bytes.
     ///
     /// # Errors

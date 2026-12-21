@@ -92,7 +92,7 @@ value is in VP space: a run of 16-bit words, big-endian. A `u32` written to VP `
 and a struct written to one VP fills the VPs after it, one field after the other.
 
 ```rust
-use degus_codec::{Address, Crc, Data, Request};
+use degus_codec::{Address, Crc, Frame, Request, Response};
 use serde::{Deserialize, Serialize};
 
 /// `PIC_Set` (`0x0084`): `5A 01`, then the page to show.
@@ -122,8 +122,12 @@ let frame = Request::write(&mut buf, Address::Vp(0x0084))?
     .build(Crc::off())?;
 assert_eq!(*frame, [0x5A, 0xA5, 0x07, 0x82, 0x00, 0x84, 0x5A, 0x01, 0x00, 0x01]);
 
-// The data of the guide's answer to a read of the RTC.
-let mut data = Data::new(&[0x13, 0x0A, 0x01, 0x00, 0x0B, 0x0C, 0x0D, 0x00]);
+// The guide's answer to a read of the RTC, four words from `0x0010`.
+let answer = [0x5A, 0xA5, 0x0C, 0x83, 0x00, 0x10, 0x04, 0x13, 0x0A, 0x01, 0x00, 0x0B, 0x0C, 0x0D, 0x00];
+let (frame, _rest) = Frame::take_from_bytes(&answer)?;
+let Response::Data { mut data, .. } = Response::decode(frame.content(Crc::off())?)? else {
+    unreachable!("the answer to a read is data");
+};
 let rtc: Rtc = data.take()?;
 assert_eq!((rtc.year, rtc.month, rtc.day), (0x13, 0x0A, 0x01));
 // The RTC's last byte is unused.

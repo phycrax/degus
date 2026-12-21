@@ -3,35 +3,36 @@
 //! of the frame.
 
 use degus_codec::{
-    Accumulator, Address, Checksum, Content, Crc, Data, DecodeError, EncodeError, Feed, Frame, FrameBuilder, MAX_FRAME,
+    Accumulator, Address, Checksum, Content, Crc, DecodeError, EncodeError, Feed, Frame, FrameBuilder, MAX_FRAME,
     Request, Response, Space,
 };
 use hex_literal::hex;
 
-/// Builds `request`'s frame in `buf`.
-fn build_request(buf: &mut [u8], request: Request<'_>, crc: Option<Crc>) -> Result<Vec<u8>, EncodeError> {
-    let frame = match request {
-        Request::Write { addr, data } => Request::write(buf, addr)?.push_bytes(&data)?.build(crc)?,
-        Request::Read { addr, len } => Request::read(buf, addr, len, crc)?,
-    };
-    Ok(frame.to_vec())
+/// Builds a write of `data` to `addr` in `buf`.
+fn build_write(buf: &mut [u8], addr: Address, data: &[u8], crc: Option<Crc>) -> Result<Vec<u8>, EncodeError> {
+    Ok(Request::write(buf, addr)?.push_bytes(data)?.build(crc)?.to_vec())
 }
 
-/// Builds `response`'s frame in `buf`.
-fn build_response(buf: &mut [u8], response: Response<'_>, crc: Option<Crc>) -> Result<Vec<u8>, EncodeError> {
-    let frame = match response {
-        Response::Ack(space) => Response::ack(buf, space, crc)?,
-        Response::Data { addr, len, data } => Response::data(buf, addr, len)?.push_bytes(&data)?.build(crc)?,
-    };
-    Ok(frame.to_vec())
+/// Builds the answer to a read of `len` units from `addr`, carrying `data`,
+/// in `buf`.
+fn build_data(buf: &mut [u8], addr: Address, len: u8, data: &[u8], crc: Option<Crc>) -> Result<Vec<u8>, EncodeError> {
+    Ok(Response::data(buf, addr, len)?.push_bytes(data)?.build(crc)?.to_vec())
 }
 
-fn encode_request(request: Request<'_>, crc: Option<Crc>) -> Vec<u8> {
-    build_request(&mut [0u8; MAX_FRAME], request, crc).unwrap()
+fn encode_write(addr: Address, data: &[u8], crc: Option<Crc>) -> Vec<u8> {
+    build_write(&mut [0u8; MAX_FRAME], addr, data, crc).unwrap()
 }
 
-fn encode_response(response: Response<'_>, crc: Option<Crc>) -> Vec<u8> {
-    build_response(&mut [0u8; MAX_FRAME], response, crc).unwrap()
+fn encode_read(addr: Address, len: u8, crc: Option<Crc>) -> Vec<u8> {
+    Request::read(&mut [0u8; MAX_FRAME], addr, len, crc).unwrap().to_vec()
+}
+
+fn encode_ack(space: Space, crc: Option<Crc>) -> Vec<u8> {
+    Response::ack(&mut [0u8; MAX_FRAME], space, crc).unwrap().to_vec()
+}
+
+fn encode_data(addr: Address, len: u8, data: &[u8], crc: Option<Crc>) -> Vec<u8> {
+    build_data(&mut [0u8; MAX_FRAME], addr, len, data, crc).unwrap()
 }
 
 /// The content of one whole frame, which must use up `bytes`.
@@ -57,28 +58,27 @@ fn response(bytes: &[u8], crc: Option<Crc>) -> Response<'_> {
     Response::decode(content(bytes, crc)).unwrap()
 }
 
+/// Decodes one whole write, which must use up `bytes`, into its address and
+/// data.
+fn decode_write(bytes: &[u8], crc: Option<Crc>) -> (Address, Vec<u8>) {
+    let Request::Write { addr, data } = request(bytes, crc) else {
+        panic!("not a write");
+    };
+    (addr, data.to_vec())
+}
+
+/// Decodes one whole answer to a read, which must use up `bytes`, into its
+/// address, length and data.
+fn decode_data(bytes: &[u8], crc: Option<Crc>) -> (Address, u8, Vec<u8>) {
+    let Response::Data { addr, len, data } = response(bytes, crc) else {
+        panic!("not data");
+    };
+    (addr, len, data.to_vec())
+}
+
 /// Each guide example, as each end builds it and the other reads it.
 #[test]
 fn speaks_the_guides_examples() {
-    let write = Request::Write {
-        addr: Address::Vp(0x1000),
-        data: Data::new(&[0x31, 0x32]),
-    };
-    let read = Request::Read {
-        addr: Address::Vp(0x000F),
-        len: 1,
-    };
-    let ack = Response::Ack(Space::Vp);
-    let reply = Response::Data {
-        addr: Address::Vp(0x000F),
-        len: 1,
-        data: Data::new(&[0x14, 0x10]),
-    };
-    let upload = Response::Data {
-        addr: Address::Vp(0x1001),
-        len: 1,
-        data: Data::new(&[0x00, 0x5A]),
-    };
     let examples: [(Option<Crc>, [&[u8]; 5]); 2] = [
         (
             Crc::off(),
@@ -101,17 +101,31 @@ fn speaks_the_guides_examples() {
             ],
         ),
     ];
-    for (crc, [write_frame, read_frame, ack_frame, reply_frame, upload_frame]) in examples {
-        assert_eq!(encode_request(write, crc), write_frame);
-        assert_eq!(request(write_frame, crc), write);
-        assert_eq!(encode_request(read, crc), read_frame);
-        assert_eq!(request(read_frame, crc), read);
-        assert_eq!(encode_response(ack, crc), ack_frame);
-        assert_eq!(response(ack_frame, crc), ack);
-        assert_eq!(encode_response(reply, crc), reply_frame);
-        assert_eq!(response(reply_frame, crc), reply);
-        assert_eq!(encode_response(upload, crc), upload_frame);
-        assert_eq!(response(upload_frame, crc), upload);
+    for (crc, [write, read, ack, reply, upload]) in examples {
+        // The host writes `3132` to VP `0x1000`.
+        assert_eq!(encode_write(Address::Vp(0x1000), &hex!("3132"), crc), write);
+        assert_eq!(decode_write(write, crc), (Address::Vp(0x1000), hex!("3132").to_vec()));
+        // The host reads a word from VP `0x000F`.
+        assert_eq!(encode_read(Address::Vp(0x000F), 1, crc), read);
+        assert_eq!(
+            request(read, crc),
+            Request::Read {
+                addr: Address::Vp(0x000F),
+                len: 1,
+            }
+        );
+        // The display acknowledges the write.
+        assert_eq!(encode_ack(Space::Vp, crc), ack);
+        assert_eq!(response(ack, crc), Response::Ack(Space::Vp));
+        // The display answers the read with `1410`.
+        assert_eq!(encode_data(Address::Vp(0x000F), 1, &hex!("1410"), crc), reply);
+        assert_eq!(decode_data(reply, crc), (Address::Vp(0x000F), 1, hex!("1410").to_vec()));
+        // The display uploads `005A` from VP `0x1001`.
+        assert_eq!(encode_data(Address::Vp(0x1001), 1, &hex!("005A"), crc), upload);
+        assert_eq!(
+            decode_data(upload, crc),
+            (Address::Vp(0x1001), 1, hex!("005A").to_vec())
+        );
     }
 }
 
@@ -122,26 +136,15 @@ fn speaks_the_guides_uart2_examples() {
     let close = hex!("5AA5 07 82 000C 5A00 A6BD");
     let baud = hex!("5AA5 09 82 000C 5A00 001C BA18");
     assert_eq!(
-        request(&close, Crc::on()),
-        Request::Write {
-            addr: Address::Vp(0x000C),
-            data: Data::new(&hex!("5A00")),
-        }
+        decode_write(&close, Crc::on()),
+        (Address::Vp(0x000C), hex!("5A00").to_vec())
     );
     assert_eq!(
-        request(&baud, Crc::on()),
-        Request::Write {
-            addr: Address::Vp(0x000C),
-            data: Data::new(&hex!("5A00 001C")),
-        }
+        decode_write(&baud, Crc::on()),
+        (Address::Vp(0x000C), hex!("5A00 001C").to_vec())
     );
-    let version = Response::Data {
-        addr: Address::Vp(0x000F),
-        len: 1,
-        data: Data::new(&hex!("6322")),
-    };
     assert_eq!(
-        encode_response(version, Crc::on()),
+        encode_data(Address::Vp(0x000F), 1, &hex!("6322"), Crc::on()),
         hex!("5AA5 08 83 000F 01 6322 E5D5")
     );
 }
@@ -149,12 +152,12 @@ fn speaks_the_guides_uart2_examples() {
 /// The guide's register read: 4 bytes of R10 to R13 on page 0.
 #[test]
 fn reads_registers() {
-    let read = Request::Read {
-        addr: Address::Register { page: 0x00, reg: 0x0A },
-        len: 4,
-    };
-    assert_eq!(encode_request(read, Crc::off()), hex!("5AA5 04 81 00 0A 04"));
-    assert_eq!(request(&hex!("5AA5 04 81 00 0A 04"), Crc::off()), read);
+    let addr = Address::Register { page: 0x00, reg: 0x0A };
+    assert_eq!(encode_read(addr, 4, Crc::off()), hex!("5AA5 04 81 00 0A 04"));
+    assert_eq!(
+        request(&hex!("5AA5 04 81 00 0A 04"), Crc::off()),
+        Request::Read { addr, len: 4 }
+    );
 }
 
 /// What one end builds, the other reads, in every address space.
@@ -168,40 +171,27 @@ fn round_trips_every_space() {
     ];
     for crc in [Crc::off(), Crc::on()] {
         for addr in addrs {
-            let write = Request::Write {
-                addr,
-                data: Data::new(&hex!("BEEF")),
-            };
-            assert_eq!(request(&encode_request(write, crc), crc), write);
-            let ack = Response::Ack(addr.space());
-            assert_eq!(response(&encode_response(ack, crc), crc), ack);
+            let write = encode_write(addr, &hex!("BEEF"), crc);
+            assert_eq!(decode_write(&write, crc), (addr, hex!("BEEF").to_vec()));
+            let ack = encode_ack(addr.space(), crc);
+            assert_eq!(response(&ack, crc), Response::Ack(addr.space()));
         }
 
         // One unit of each readable space: a byte, a word, a double word.
         let units: [&[u8]; 3] = [&hex!("CA"), &hex!("CAFE"), &hex!("CAFEF00D")];
         for (addr, data) in addrs.into_iter().zip(units) {
-            let read = Request::Read { addr, len: 1 };
-            assert_eq!(request(&encode_request(read, crc), crc), read);
-            let reply = Response::Data {
-                addr,
-                len: 1,
-                data: Data::new(data),
-            };
-            assert_eq!(response(&encode_response(reply, crc), crc), reply);
+            let read = encode_read(addr, 1, crc);
+            assert_eq!(request(&read, crc), Request::Read { addr, len: 1 });
+            let reply = encode_data(addr, 1, data, crc);
+            assert_eq!(decode_data(&reply, crc), (addr, 1, data.to_vec()));
         }
     }
 }
 
 #[test]
 fn acks_carry_the_write_command() {
-    assert_eq!(
-        encode_response(Response::Ack(Space::Register), Crc::off()),
-        hex!("5AA5 03 80 4F4B")
-    );
-    assert_eq!(
-        encode_response(Response::Ack(Space::Dword), Crc::off()),
-        hex!("5AA5 03 86 4F4B")
-    );
+    assert_eq!(encode_ack(Space::Register, Crc::off()), hex!("5AA5 03 80 4F4B"));
+    assert_eq!(encode_ack(Space::Dword, Crc::off()), hex!("5AA5 03 86 4F4B"));
     assert_eq!(
         Response::decode(content(&framed(&hex!("82 4E4F")), Crc::off())),
         Err(DecodeError::BadAck)
@@ -253,17 +243,17 @@ fn rejects_what_is_no_frame() {
 #[test]
 fn an_empty_write_decodes() {
     assert_eq!(
-        Request::decode(content(&framed(&hex!("82 1000")), Crc::off())),
-        Ok(Request::Write {
-            addr: Address::Vp(0x1000),
-            data: Data::new(&[]),
-        })
+        decode_write(&framed(&hex!("82 1000")), Crc::off()),
+        (Address::Vp(0x1000), vec![])
     );
 }
 
 #[test]
 fn data_is_taken_from_the_front() {
-    let mut data = Data::new(&hex!("0007 1234 56"));
+    let frame = framed(&hex!("82 1000 0007 1234 56"));
+    let Request::Write { mut data, .. } = request(&frame, Crc::off()) else {
+        panic!("not a write");
+    };
     assert_eq!(data.take_bytes(2), Ok(&hex!("0007")[..]));
     // Asking for more than is left takes nothing.
     assert_eq!(data.take_bytes(4), Err(DecodeError::Truncated));
@@ -328,28 +318,23 @@ fn content_checks_and_strips_the_crc_trailer() {
 fn frames_stay_within_the_length_byte() {
     let words = [0xAB; 2 * 127];
     for (crc, fits) in [(Crc::off(), 126), (Crc::on(), 125)] {
-        let write = |n: usize| Request::Write {
-            addr: Address::Vp(0x1000),
-            data: Data::new(&words[..2 * n]),
-        };
-        let frame = encode_request(write(fits), crc);
+        let frame = encode_write(Address::Vp(0x1000), &words[..2 * fits], crc);
         assert_eq!(frame.len(), MAX_FRAME);
         assert_eq!(frame[2], u8::MAX);
+        let one_more = &words[..2 * (fits + 1)];
         assert_eq!(
-            build_request(&mut [0u8; 400], write(fits + 1), crc),
+            build_write(&mut [0u8; 400], Address::Vp(0x1000), one_more, crc),
             Err(EncodeError::FrameTooLong)
         );
     }
     for (crc, fits) in [(Crc::off(), 125), (Crc::on(), 124)] {
-        let reply = |n: usize| Response::Data {
-            addr: Address::Vp(0x1000),
-            len: u8::try_from(n).unwrap(),
-            data: Data::new(&words[..2 * n]),
-        };
         // 4 + 2 * fits (+ 2) = 254, one byte short of the most.
-        assert_eq!(encode_response(reply(fits), crc).len(), MAX_FRAME - 1);
+        let len = u8::try_from(fits).unwrap();
+        let frame = encode_data(Address::Vp(0x1000), len, &words[..2 * fits], crc);
+        assert_eq!(frame.len(), MAX_FRAME - 1);
+        let one_more = &words[..2 * (fits + 1)];
         assert_eq!(
-            build_response(&mut [0u8; 400], reply(fits + 1), crc),
+            build_data(&mut [0u8; 400], Address::Vp(0x1000), len + 1, one_more, crc),
             Err(EncodeError::FrameTooLong)
         );
     }
@@ -418,12 +403,8 @@ fn appends_the_data_in_pushes() {
         .build(Crc::on())
         .unwrap();
     assert_eq!(
-        response(&frame, Crc::on()),
-        Response::Data {
-            addr: Address::Vp(0x000F),
-            len: 2,
-            data: Data::new(&hex!("1410 6322")),
-        }
+        decode_data(&frame, Crc::on()),
+        (Address::Vp(0x000F), 2, hex!("1410 6322").to_vec())
     );
 }
 

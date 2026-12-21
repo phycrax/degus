@@ -25,9 +25,25 @@ fn encodes<T: Serialize + Debug>(value: T, bytes: &[u8]) {
     assert_eq!(encode(&value).unwrap(), bytes, "{value:?}");
 }
 
+/// Builds a write carrying `bytes` in `buf`, and returns its data as the
+/// display decodes it.
+fn received<'b>(buf: &'b mut [u8], bytes: &[u8]) -> Data<'b> {
+    let frame = Request::write(buf, Address::Vp(0x1000))
+        .unwrap()
+        .push_bytes(bytes)
+        .unwrap()
+        .build(Crc::off())
+        .unwrap();
+    let Request::Write { data, .. } = Request::decode(frame.content(Crc::off()).unwrap()).unwrap() else {
+        unreachable!("a write decodes as a write");
+    };
+    data
+}
+
 /// Takes a `T` that uses up `bytes`.
 fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, DecodeError> {
-    let mut data = Data::new(bytes);
+    let mut buf = [0; MAX_FRAME];
+    let mut data = received(&mut buf, bytes);
     let value = data.take()?;
     assert_eq!(*data, [], "bytes are left after the value");
     Ok(value)
@@ -106,7 +122,8 @@ fn values_fill_the_vps_one_after_the_other() {
     let bytes = hex!("1000 1001 1002 1003 1004 1005 1006 1007 1008 1009 100A 100B");
     assert_eq!(encode(&values).unwrap(), bytes);
 
-    let mut data = Data::new(&bytes);
+    let mut buf = [0; MAX_FRAME];
+    let mut data = received(&mut buf, &bytes);
     assert_eq!(data.take::<u16>(), Ok(0x1000));
     assert_eq!(data.take::<u32>(), Ok(0x1001_1002));
     assert_eq!(data.take::<u64>(), Ok(0x1003_1004_1005_1006));
@@ -199,8 +216,9 @@ fn sequences_and_texts_only_encode() {
     encodes(Version(6, 3), b"V6.3");
 
     assert_eq!(decode::<Vec<u16>>(&hex!("0001 0002")), Err(DecodeError::Unsupported));
-    assert_eq!(Data::new(b"Hi").take::<&str>(), Err(DecodeError::Unsupported));
-    assert_eq!(Data::new(&hex!("C3A9")).take::<char>(), Err(DecodeError::Unsupported));
+    let mut buf = [0; MAX_FRAME];
+    assert_eq!(received(&mut buf, b"Hi").take::<&str>(), Err(DecodeError::Unsupported));
+    assert_eq!(decode::<char>(&hex!("C3A9")), Err(DecodeError::Unsupported));
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -279,7 +297,8 @@ fn values_follow_what_is_pushed_before_them() {
 
 #[test]
 fn values_and_bytes_are_taken_in_turn() {
-    let mut data = Data::new(&hex!("0001 12345678 0002"));
+    let mut buf = [0; MAX_FRAME];
+    let mut data = received(&mut buf, &hex!("0001 12345678 0002"));
     assert_eq!(data.take_bytes(2), Ok(&hex!("0001")[..]));
     assert_eq!(data.take::<u32>(), Ok(0x1234_5678));
     assert_eq!(data.take_bytes(2), Ok(&hex!("0002")[..]));
@@ -289,7 +308,8 @@ fn values_and_bytes_are_taken_in_turn() {
 #[test]
 fn a_failed_take_takes_nothing() {
     let bytes = hex!("0001 0005");
-    let mut data = Data::new(&bytes);
+    let mut buf = [0; MAX_FRAME];
+    let mut data = received(&mut buf, &bytes);
     assert_eq!(data.take::<(u16, bool)>(), Err(DecodeError::BadBool));
     assert_eq!(*data, bytes);
     assert_eq!(data.take::<(u16, u32)>(), Err(DecodeError::Truncated));
