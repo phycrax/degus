@@ -240,8 +240,8 @@ impl<'a> Response<'a> {
 
     /// Reads the response in `content`.
     ///
-    /// Responses go from the display to the host, so this is for the host. 
-    /// Code that takes the display's place builds responses with [`ack`](Self::ack) 
+    /// Responses go from the display to the host, so this is for the host.
+    /// Code that takes the display's place builds responses with [`ack`](Self::ack)
     /// and [`data`](Self::data) instead.
     ///
     /// # Errors
