@@ -17,10 +17,6 @@ The length byte counts the content and the CRC trailer. Both ends of the link us
 the firmware, encodes `Request`s and decodes `Response`s, and the display, or a simulator standing in for it, decodes
 `Request`s and encodes `Response`s.
 
-For async firmware, use [`degus-driver`](https://crates.io/crates/degus-driver) instead, which sends requests and
-matches the display's answers to them. Use `degus-codec` directly for anything else, such as non-async firmware or
-a simulator. Both are part of [degus](https://github.com/phycrax/degus).
-
 ## Building frames
 
 `Request::read` and `Response::ack` build a whole frame. `Request::write` and `Response::data` start one and return a
