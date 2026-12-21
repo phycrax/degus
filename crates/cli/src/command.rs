@@ -1,7 +1,7 @@
 //! The command box: frames as the host would send them, page switches and
 //! taps, typed in a line.
 
-use degus_codec::{Address, Crc, MAX_FRAME, Request};
+use degus_codec::{Address, Crc, EncodeError, Frame, MAX_FRAME, Request};
 use degus_set::controls::Point;
 use degus_sim_gui::SimThread;
 use degus_sim_gui::egui::{self, Key};
@@ -30,32 +30,25 @@ impl Command {
         let command = match (words.first().copied(), numbers.as_deref()) {
             (None, _) => return Ok(None),
             (Some("write"), Some([vp, values @ ..])) if !values.is_empty() => {
-                let data: Option<Vec<u8>> = values
-                    .iter()
-                    .map(|&v| u16::try_from(v).ok().map(u16::to_be_bytes))
-                    .collect::<Option<Vec<_>>>()
-                    .map(|words| words.concat());
-                match (u16::try_from(*vp), data) {
-                    (Ok(vp), Some(data)) => frame(
-                        &Request::Write {
-                            addr: Address::Vp(vp),
-                            data: &data,
-                        },
-                        crc,
-                    )?,
+                let words: Option<Vec<u16>> = values.iter().map(|&v| u16::try_from(v).ok()).collect();
+                match (u16::try_from(*vp), words) {
+                    (Ok(vp), Some(words)) => {
+                        let mut buf = [0u8; MAX_FRAME];
+                        let write = Request::write(&mut buf, Address::Vp(vp))
+                            .and_then(|frame| frame.push(words.as_slice()))
+                            .and_then(|frame| frame.build(crc));
+                        command(write, crc)?
+                    }
                     _ => return Err("write takes a VP and 16-bit words".to_owned()),
                 }
             }
             (Some("read"), Some([vp, rest @ ..])) if rest.len() <= 1 => {
                 let len = rest.first().copied().unwrap_or(1);
                 match (u16::try_from(*vp), u8::try_from(len)) {
-                    (Ok(vp), Ok(len)) => frame(
-                        &Request::Read {
-                            addr: Address::Vp(vp),
-                            len,
-                        },
-                        crc,
-                    )?,
+                    (Ok(vp), Ok(len)) => {
+                        let mut buf = [0u8; MAX_FRAME];
+                        command(Request::read(&mut buf, Address::Vp(vp), len, crc), crc)?
+                    }
                     _ => return Err("read takes a VP and a word count".to_owned()),
                 }
             }
@@ -77,13 +70,16 @@ impl Command {
     }
 }
 
-/// `request` as the host sends it.
-fn frame(request: &Request<'_>, crc: Option<Crc>) -> Result<Command, String> {
-    let mut buf = [0u8; MAX_FRAME];
-    let frame = request.encode(&mut buf, crc).map_err(|e| e.to_string())?;
+/// Sends `frame`, a request the host makes, and logs it as read back.
+fn command(frame: Result<Frame<'_>, EncodeError>, crc: Option<Crc>) -> Result<Command, String> {
+    let frame = frame.map_err(|e| e.to_string())?;
+    let request = frame
+        .content(crc)
+        .and_then(Request::decode)
+        .map_err(|e| e.to_string())?;
     Ok(Command::Frame {
         frame: frame.to_vec(),
-        text: format!("{} (command box)", describe_request(request)),
+        text: format!("{} (command box)", describe_request(&request)),
     })
 }
 

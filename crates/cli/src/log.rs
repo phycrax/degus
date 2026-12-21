@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use degus_codec::{Accumulator, Address, Crc, Feed, MAX_CONTENT, Request, Response};
+use degus_codec::{Accumulator, Address, Crc, Feed, Frame, MAX_FRAME, Request, Response};
 use degus_sim::Event;
 use degus_sim_gui::egui::{self, Button, Color32, RichText, Sense};
 use degus_sim_gui::{Activity, ActivityKind, Monitor};
@@ -196,11 +196,11 @@ fn describe_event(event: Event) -> String {
 
 /// Finds the frames among the host's bytes, for the log; the simulator
 /// reads its own copy.
-struct HostFrames(Accumulator<[u8; MAX_CONTENT]>);
+struct HostFrames(Accumulator<[u8; MAX_FRAME]>);
 
 impl HostFrames {
     fn new(crc: Option<Crc>) -> Self {
-        Self(Accumulator::new([0; MAX_CONTENT], crc))
+        Self(Accumulator::new([0; MAX_FRAME], crc))
     }
 
     /// Takes `bytes`, which the host sent, and describes the frames they
@@ -211,8 +211,8 @@ impl HostFrames {
         while !input.is_empty() {
             input = match self.0.feed(input) {
                 Feed::Consumed => break,
-                Feed::Frame(content, rest) => {
-                    if let Ok(request) = Request::from_content(content) {
+                Feed::Content(content, rest) => {
+                    if let Ok(request) = Request::decode(content) {
                         lines.push(describe_request(&request));
                     }
                     rest
@@ -230,9 +230,9 @@ fn describe_display_frames(bytes: &[u8], crc: Option<Crc>) -> Vec<(LogKind, Stri
     let mut lines = Vec::new();
     let mut rest = bytes;
     while !rest.is_empty() {
-        match degus_codec::split(rest, crc) {
-            Ok((content, after)) => {
-                let text = match Response::from_content(content) {
+        match Frame::take_from_bytes(rest) {
+            Ok((frame, after)) => {
+                let text = match frame.content(crc).and_then(Response::decode) {
                     Ok(response) => describe_response(&response),
                     Err(error) => format!("unreadable frame: {error}"),
                 };
@@ -252,7 +252,7 @@ fn describe_display_frames(bytes: &[u8], crc: Option<Crc>) -> Vec<(LogKind, Stri
 pub(crate) fn describe_request(request: &Request<'_>) -> String {
     match *request {
         Request::Write { addr, data } => {
-            format!("write {} {}", describe_address(addr), words(data))
+            format!("write {} {}", describe_address(addr), words(&data))
         }
         Request::Read { addr, len } => format!("read {} {len}", describe_address(addr)),
     }
@@ -263,7 +263,7 @@ fn describe_response(response: &Response<'_>) -> String {
     match *response {
         Response::Ack(_) => "ack".to_owned(),
         Response::Data { addr, data, .. } => {
-            format!("data {} {}", describe_address(addr), words(data))
+            format!("data {} {}", describe_address(addr), words(&data))
         }
     }
 }
@@ -298,22 +298,16 @@ mod tests {
 
     #[test]
     fn describes_frames() {
-        let write = Request::Write {
-            addr: Address::Vp(0x1000),
-            data: &[0x00, 0x01, 0x02],
-        };
-        assert_eq!(describe_request(&write), "write 0x1000 0001 02");
-        let read = Request::Read {
-            addr: Address::Vp(0x0014),
-            len: 1,
-        };
-        assert_eq!(describe_request(&read), "read 0x0014 1");
-        let data = Response::Data {
-            addr: Address::Vp(0x0014),
-            len: 1,
-            data: &[0x00, 0x03],
-        };
-        assert_eq!(describe_response(&data), "data 0x0014 0003");
+        let mut host = HostFrames::new(Crc::off());
+        let write = [0x5A, 0xA5, 0x06, 0x82, 0x10, 0x00, 0x00, 0x01, 0x02];
+        assert_eq!(host.describe(&write), ["write 0x1000 0001 02"]);
+        let read = [0x5A, 0xA5, 0x04, 0x83, 0x00, 0x14, 0x01];
+        assert_eq!(host.describe(&read), ["read 0x0014 1"]);
+        let data = [0x5A, 0xA5, 0x06, 0x83, 0x00, 0x14, 0x01, 0x00, 0x03];
+        assert_eq!(
+            describe_display_frames(&data, Crc::off()),
+            [(LogKind::Display, "data 0x0014 0003".to_owned())]
+        );
     }
 
     #[test]
