@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::time::Duration;
 
-use degus_codec::{Accumulator, Crc, MAX_CONTENT};
+use degus_codec::{Accumulator, Crc, MAX_FRAME};
 use degus_set::config::Config;
 use degus_set::controls::{BarDataType, Display, Encoding, Keyboard, PageControls, ProgressBar, TouchAction};
 use degus_set::font::{Depth, GlyphAlign};
@@ -70,7 +70,7 @@ pub struct Sim {
     pub(crate) rtc_start: u64,
     pub(crate) press: Option<Press>,
     pub(crate) input: Option<InputSession>,
-    pub(crate) rx: Accumulator<[u8; MAX_CONTENT]>,
+    pub(crate) rx: Accumulator<[u8; MAX_FRAME]>,
     /// Bytes dropped while looking for a frame, not reported yet.
     pub(crate) skipped: usize,
     pub(crate) tx: Vec<u8>,
@@ -97,7 +97,7 @@ impl Sim {
     pub fn new(set: DwinSet) -> Self {
         let config = set.config.clone().unwrap_or_default();
         let mut sim = Self {
-            rx: Accumulator::new([0; MAX_CONTENT], crc(&config)),
+            rx: Accumulator::new([0; MAX_FRAME], crc(&config)),
             brightness: config.brightness.min(100),
             auto_upload: config.auto_upload,
             touch_sound: config.touch_sound,
@@ -128,7 +128,7 @@ impl Sim {
     pub fn reload(&mut self, set: DwinSet) {
         self.config = set.config.clone().unwrap_or_default();
         self.set = set;
-        self.rx = Accumulator::new([0; MAX_CONTENT], crc(&self.config));
+        self.rx = Accumulator::new([0; MAX_FRAME], crc(&self.config));
         self.skipped = 0;
         self.icons = Icons::default();
         self.clips.clear();

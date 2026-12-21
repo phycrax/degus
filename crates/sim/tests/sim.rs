@@ -253,14 +253,11 @@ fn sounds(sim: &mut Sim) -> Vec<Sound> {
 
 /// The frame the display sends for `words` from `vp`, without CRC.
 fn data_frame(vp: u16, words: &[u16]) -> Vec<u8> {
-    let data: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
     let mut buf = [0; MAX_FRAME];
-    let response = Response::Data {
-        addr: Address::Vp(vp),
-        len: words.len() as u8,
-        data: &data,
-    };
-    response.encode(&mut buf, Crc::off()).unwrap().to_vec()
+    let frame = Response::data(&mut buf, Address::Vp(vp), words.len() as u8)
+        .and_then(|frame| frame.push(words))
+        .and_then(|frame| frame.build(Crc::off()));
+    frame.unwrap().to_vec()
 }
 
 fn tap(sim: &mut Sim, x: u16, y: u16) {
@@ -295,21 +292,16 @@ fn answers_frames_as_the_guide_shows() {
     set.config.as_mut().unwrap().crc = true;
     let mut sim = Sim::new(set);
     let mut buf = [0; MAX_FRAME];
-    let write = Request::Write {
-        addr: Address::Vp(0x1001),
-        data: &[0x00, 0x5A],
-    };
-    for byte in write.encode(&mut buf, Crc::on()).unwrap() {
-        sim.feed(&[*byte]);
+    let write = Request::write(&mut buf, Address::Vp(0x1001))
+        .and_then(|frame| frame.push(&0x005A_u16))
+        .and_then(|frame| frame.build(Crc::on()));
+    for &byte in write.unwrap().iter() {
+        sim.feed(&[byte]);
     }
     assert_eq!(sim.take_tx(), hex!("5AA5 05 82 4F4B A5EF"));
     // A read without CRC, then one with.
     sim.feed(&hex!("5AA5 04 83 1001 01"));
-    let read = Request::Read {
-        addr: Address::Vp(0x1001),
-        len: 1,
-    };
-    sim.feed(read.encode(&mut buf, Crc::on()).unwrap());
+    sim.feed(&Request::read(&mut buf, Address::Vp(0x1001), 1, Crc::on()).unwrap());
     // Only the second is answered.
     assert_eq!(sim.take_tx(), hex!("5AA5 08 83 1001 01 005A 0E2C"));
     assert!(notes(&mut sim).iter().any(|n| n.contains("expects a CRC")));
