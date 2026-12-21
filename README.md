@@ -232,8 +232,9 @@ with `embassy-sync` and `embedded-io-async`. It is `no_std`.
 - A `Runner` reads the UART, matches each answer to the request waiting
   for it, and hands the display's uploads, such as a VP a touch control
   changed, to a router.
-- A request can be cancelled, as by a timeout, and the next one won't take
-  its answer.
+- A request can be cancelled, as by a timeout, and the driver is ready for
+  the next one. The display may still answer it late; the driver's
+  documentation says which request then takes the answer.
 
 `examples/fan` drives a panel from a PC's serial port. Underneath,
 `degus-codec` encodes the frames and, with serde, the values in them; it
