@@ -1,62 +1,11 @@
-//! Talks to a DWIN T5L display over its UART from async firmware: writes
-//! and reads VPs, and hands on what the display sends without being asked.
-//!
-//! [`new`] splits the link in two, over the buffers in [`Resources`]:
-//!
-//! - a [`Display`], which writes values and reads them back, encoding and
-//!   decoding them with [`degus_serde`], and waits for the display's
-//!   answer;
-//! - a [`Runner`], which reads the UART, matches each answer to the request
-//!   waiting for it and passes the rest to a [`Router`]: uploads, such as a
-//!   VP a touch control changed with auto-upload on, and faults it dropped.
-//!
-//! The runner must be running for the display's requests to be answered:
-//! give it a task of its own, or poll it alongside them. A request made
-//! before it starts waits for it. Only the transport failing stops it, and
-//! requests then fail with [`Error::NotRunning`].
-//!
-//! One request is in flight at a time. A request can be dropped while it
-//! waits, as when a timeout such as `embassy_time::with_timeout` cancels
-//! it: the next request does not take its answer, and the runner drops the
-//! late reply to a cancelled read with [`Fault::LateReply`].
-//!
-//! ```
-//! use degus_driver::{Address, Config, Resources, RouteError, Upload};
-//! use embassy_futures::select::select;
-//! use embassy_sync::blocking_mutex::raw::NoopRawMutex;
-//! use embedded_io_async::{Read, Write};
-//!
-//! async fn talk(rx: impl Read, tx: impl Write) {
-//!     let mut resources = Resources::<NoopRawMutex, 128, 128>::new();
-//!     let (mut display, mut runner) = degus_driver::new(&mut resources, rx, tx, Config::new());
-//!
-//!     // The uploads: here, a speed at VP 0x1000.
-//!     let mut router = |mut upload: Upload<'_>| match (upload.addr(), upload.len()) {
-//!         (Address::Vp(0x1000), 1) => {
-//!             let speed: u16 = upload.take()?;
-//!             Ok(())
-//!         }
-//!         (addr, len) => Err(RouteError::Unhandled(addr, len)),
-//!     };
-//!
-//!     let app = async {
-//!         // Switch to page 1 (PIC_Set, 0x0084), then read the page shown
-//!         // back (PIC_Now, 0x0014).
-//!         display.write(Address::Vp(0x0084), &(0x5A01_u16, 1_u16)).await?;
-//!         display.read::<u16>(Address::Vp(0x0014), 1).await
-//!     };
-//!     let mut rx_buf = [0; 16];
-//!     select(runner.run(&mut rx_buf, &mut router), app).await;
-//! }
-//! ```
-
+#![doc = include_str!("../README.md")]
 #![no_std]
+#![warn(missing_docs)]
 
 mod route;
 
-use degus_codec::{Accumulator, Feed, Request, Response};
-pub use degus_codec::{Address, Crc, DecodeError as FrameDecodeError, EncodeError as FrameEncodeError, Space};
-pub use degus_serde::{DecodeError, EncodeError};
+use degus_codec::{Accumulator, Content, Data, Feed, Request, Response};
+pub use degus_codec::{Address, Crc, DecodeError, EncodeError, Space};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::RawMutex;
 use embassy_sync::signal::Signal;
@@ -65,37 +14,41 @@ pub use route::{Fault, RouteError, Router, Upload};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// Why a request failed. `E` is the transport's write error.
+/// An error from a [`Display`] request. `E` is the error type of the
+/// transport's `Write` half.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
 pub enum Error<E> {
-    /// The [`Runner`] has stopped, so nothing would take the answer. A
-    /// request made before it first runs waits for it instead.
+    /// The [`Runner`] has stopped: [`Runner::run`] returned, or its future
+    /// was dropped, so no answer can reach the request. A request made
+    /// before the runner first runs waits for it instead.
     #[error("the runner has stopped")]
     NotRunning,
-    /// The request does not fit its frame or the request buffer, or reads
-    /// the write-only curve buffer.
-    #[error("the request does not fit: {0}")]
-    Frame(FrameEncodeError),
-    /// The value has no layout in VP space.
-    #[error("the value failed to encode: {0}")]
+    /// The request failed to encode: it does not fit the request buffer or
+    /// one frame, it reads the curve buffer, which can only be written, or
+    /// its value has no layout in VP space.
+    #[error("the request failed to encode: {0}")]
     Encode(EncodeError),
-    /// The transport failed to write.
+    /// The transport failed to write the request.
     #[error("the transport failed to write: {0:?}")]
     Io(E),
-    /// The answer from this address failed to decode.
+    /// The answer to a read from this address did not decode as the type
+    /// asked for.
     #[error("the answer from {0:?} failed to decode: {1}")]
     Decode(Address, DecodeError),
 }
 
-/// Why the [`Runner`] stopped: the transport failed. `E` is the
-/// transport's read error.
+/// The reason [`Runner::run`] returned: the transport failed. `E` is the
+/// error type of the transport's `Read` half.
+///
+/// You can call [`Runner::run`] again to carry on reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[non_exhaustive]
 pub enum RunError<E> {
-    /// The transport's input ended.
+    /// The transport's `read` returned 0 bytes, which means the input
+    /// ended.
     #[error("the transport's input ended")]
     UnexpectedEof,
     /// The transport failed to read.
@@ -103,16 +56,17 @@ pub enum RunError<E> {
     Io(E),
 }
 
-/// How the display is set up, passed to [`new`].
+/// The display's settings that the driver needs to know, passed to [`new`].
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Config {
-    /// Frames carry a CRC trailer, as CFG `0x05` bit 7 sets.
+    /// Whether frames carry a CRC-16/MODBUS trailer. This must match the
+    /// display's configuration.
     pub crc: bool,
 }
 
 impl Config {
-    /// Frames carry a CRC trailer.
+    /// Returns a configuration with [`crc`](Self::crc) on.
     #[must_use]
     pub const fn new() -> Self {
         Self { crc: true }
@@ -205,16 +159,27 @@ impl<M: RawMutex> Drop for PendingGuard<'_, M> {
     }
 }
 
-/// The driver's buffers, passed to [`new`].
+/// The buffers and shared state of a driver, passed to [`new`].
 ///
-/// `REQ` bounds the frames sent: the longest write, frame and CRC
-/// included. A longer one fails with [`Error::Frame`] or [`Error::Encode`].
-/// [`MAX_FRAME`](degus_codec::MAX_FRAME) bytes hold any frame.
+/// When the display or the runner is spawned as a task, which needs
+/// `'static` borrows, keep the resources in a `static`, such as with
+/// `static_cell::ConstStaticCell`. When both are polled in one function, a
+/// local variable will do.
 ///
-/// `RESP` bounds the frames received, answers and uploads alike, from the
-/// command byte through the CRC. A longer one is dropped with
-/// [`Fault::Frame`]. [`MAX_CONTENT`](degus_codec::MAX_CONTENT) bytes hold
-/// any frame.
+/// # Sizing the buffers
+///
+/// `REQ` bounds the frames the [`Display`] sends, from the header through
+/// the CRC trailer. A request too long for it fails with [`Error::Encode`].
+/// A write of `n` bytes to VPs takes `n + 6` bytes, and a read takes 7, plus
+/// 2 for the CRC trailer if frames carry one.
+/// [`MAX_FRAME`](degus_codec::MAX_FRAME), 258 bytes, holds any frame.
+///
+/// `RESP` bounds the frames the [`Runner`] receives, answers and uploads
+/// alike, counted as the length byte counts them: from the command byte
+/// through the CRC trailer. A frame too long for it is dropped with
+/// [`Fault::Frame`], and a read waiting for it keeps waiting. An answer
+/// carrying `n` bytes from VPs takes `n + 4` bytes, plus 2 for the CRC
+/// trailer. 255 bytes hold any frame.
 pub struct Resources<M: RawMutex, const REQ: usize, const RESP: usize> {
     req_buf: [u8; REQ],
     acc_buf: [u8; RESP],
@@ -225,7 +190,7 @@ pub struct Resources<M: RawMutex, const REQ: usize, const RESP: usize> {
 }
 
 impl<M: RawMutex, const REQ: usize, const RESP: usize> Resources<M, REQ, RESP> {
-    /// Buffers for a new driver.
+    /// Creates the buffers for a driver.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -244,6 +209,14 @@ impl<M: RawMutex, const REQ: usize, const RESP: usize> Default for Resources<M, 
 }
 
 /// Sends requests to the display and waits for its answers.
+///
+/// Its methods take `&mut self`, so one request is in flight at a time. To
+/// make requests from several tasks, share the display behind an async
+/// mutex, such as `embassy_sync::mutex::Mutex`.
+///
+/// Each request waits for the display's answer, which only arrives while the
+/// [`Runner`] runs, and has no timeout of its own: see
+/// [Timeouts and cancellation](crate#timeouts-and-cancellation).
 pub struct Display<'d, M: RawMutex, TX: IoWrite> {
     tx: TX,
     buf: &'d mut [u8],
@@ -253,8 +226,11 @@ pub struct Display<'d, M: RawMutex, TX: IoWrite> {
     crc: Option<Crc>,
 }
 
-/// Reads the display's frames: answers for the [`Display`], the rest for
-/// a [`Router`].
+/// Reads the display's frames from the UART: answers for the [`Display`],
+/// and everything else for a [`Router`].
+///
+/// Requests made with the [`Display`] only finish while
+/// [`run`](Self::run) is being polled.
 pub struct Runner<'d, M: RawMutex, RX: IoRead> {
     rx: RX,
     acc: Accumulator<&'d mut [u8]>,
@@ -262,8 +238,15 @@ pub struct Runner<'d, M: RawMutex, RX: IoRead> {
     shared: &'d Shared<M>,
 }
 
-/// Splits a link to the display, `rx` from it and `tx` to it, into a
-/// [`Display`] and a [`Runner`] over `resources`.
+/// Starts a driver over `resources`, split into a [`Display`] that writes
+/// requests to `tx` and a [`Runner`] that reads the display's frames from
+/// `rx`.
+///
+/// `rx` and `tx` are the two halves of the UART connected to the display;
+/// see [Setting up the display](crate#setting-up-the-display).
+///
+/// Calling `new` again on the same resources, once the previous display and
+/// runner are gone, starts a new driver with none of the old one's state.
 pub fn new<M, RX, TX, const REQ: usize, const RESP: usize>(
     resources: &mut Resources<M, REQ, RESP>,
     rx: RX,
@@ -339,34 +322,27 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
         }
     }
 
-    /// Encodes a write of `value` to `addr` into the request buffer.
-    /// Nothing is sent until [`Staged::send`].
+    /// Encodes a write of `value` to `addr` into the request buffer, without
+    /// sending it.
+    ///
+    /// [`Staged::send`] sends the write, and can be called again to send it
+    /// again. Use this instead of [`write`](Self::write) to retry a write
+    /// without encoding it again.
     ///
     /// # Errors
     ///
-    /// [`Error::Frame`] if the write does not fit, and [`Error::Encode`] if
-    /// `value` has no layout in VP space or does not fit.
+    /// [`Error::Encode`] if the write is too long for the request buffer or
+    /// for one frame, or `value` has no layout in VP space.
     pub fn stage_write<T: Serialize + ?Sized>(
         &mut self,
         addr: Address,
         value: &T,
     ) -> Result<Staged<'_, 'd, M, TX>, Error<TX::Error>> {
-        self.stage(addr, &mut |room| {
-            degus_serde::to_slice(value, room).map(|data| data.len())
-        })
-    }
-
-    /// [`stage_write`](Self::stage_write) with `encode` writing the data into
-    /// the room it is lent. Not generic, so every value shares one copy of
-    /// the framing, and only serializing it depends on its type.
-    fn stage(
-        &mut self,
-        addr: Address,
-        encode: &mut dyn FnMut(&mut [u8]) -> Result<usize, EncodeError>,
-    ) -> Result<Staged<'_, 'd, M, TX>, Error<TX::Error>> {
-        let mut writer = Request::begin_write(self.buf, addr, self.crc).map_err(Error::Frame)?;
-        writer.fill(encode).map_err(Error::Encode)?;
-        let len = writer.finish().len();
+        let len = Request::write(self.buf, addr)
+            .and_then(|frame| frame.push(value))
+            .and_then(|frame| frame.build(self.crc))
+            .map_err(Error::Encode)?
+            .len();
         Ok(Staged {
             display: self,
             len,
@@ -374,40 +350,71 @@ impl<'d, M: RawMutex, TX: IoWrite> Display<'d, M, TX> {
         })
     }
 
-    /// Writes `value` from `addr` on and waits for the acknowledgement.
+    /// Writes `value` from `addr` on and waits for the display to
+    /// acknowledge it.
+    ///
+    /// `value` is laid out as it is in VP space, so a struct written to a VP
+    /// fills the VPs from `addr` on, one field after the other; see
+    /// [Values](degus_codec#values).
     ///
     /// # Errors
     ///
-    /// As [`stage_write`](Self::stage_write) and [`Staged::send`].
+    /// - [`Error::NotRunning`] if the runner has stopped.
+    /// - [`Error::Encode`] if the write is too long for the request buffer or
+    ///   for one frame, or `value` has no layout in VP space.
+    /// - [`Error::Io`] if the transport fails to write the request.
+    ///
+    /// # Cancel safety
+    ///
+    /// If the future is dropped while it waits for the acknowledgement, the
+    /// next request can be made right away. A late acknowledgement is taken
+    /// by the next write to the same address space; see
+    /// [Timeouts and cancellation](crate#timeouts-and-cancellation).
     pub async fn write<T: Serialize + ?Sized>(&mut self, addr: Address, value: &T) -> Result<(), Error<TX::Error>> {
         self.stage_write(addr, value)?.send().await
     }
 
-    /// Reads `len` units from `addr` on, words for VPs, and decodes them as
-    /// a `T`.
+    /// Reads `len` units from `addr` on, waits for the display's answer, and
+    /// decodes it as a `T`.
+    ///
+    /// A unit is a word for VPs, a byte for registers and a double word for
+    /// [`Address::Dword`]. Ask for as many units as `T` takes, such as 1 for a
+    /// `u16` at a VP and 2 for a `u32`: data left after the `T` is ignored.
     ///
     /// # Errors
     ///
-    /// [`Error::NotRunning`], [`Error::Io`], [`Error::Frame`] for a read of
-    /// the curve buffer, and [`Error::Decode`] if the answer is not a `T`,
-    /// such as when `T` is shorter or longer than `len` units.
+    /// - [`Error::NotRunning`] if the runner has stopped.
+    /// - [`Error::Encode`] for a read of the curve buffer, which can only be
+    ///   written, or if the request buffer cannot hold the request.
+    /// - [`Error::Io`] if the transport fails to write the request.
+    /// - [`Error::Decode`] if the answer does not decode as a `T`, such as
+    ///   when `T` is longer than `len` units.
+    ///
+    /// # Cancel safety
+    ///
+    /// If the future is dropped while it waits for the answer, the next
+    /// request can be made right away. A late answer is taken by the next
+    /// read of the same address and length; see
+    /// [Timeouts and cancellation](crate#timeouts-and-cancellation).
     pub async fn read<T: DeserializeOwned>(&mut self, addr: Address, len: u8) -> Result<T, Error<TX::Error>> {
-        let frame = Request::Read { addr, len }
-            .encode(self.buf, self.crc)
-            .map_err(Error::Frame)?
+        let frame = Request::read(self.buf, addr, len, self.crc)
+            .map_err(Error::Encode)?
             .len();
         let data = self.transfer(Expect::Read { addr, len }, frame).await?;
         // The runner fills the reply buffer only for a request in flight, and
         // only this display makes them.
         self.reply_buf
-            .lock(|reply| degus_serde::from_bytes(&reply[..data]))
+            .lock(|reply| Data::new(&reply[..data]).take())
             .map_err(|e| Error::Decode(addr, e))
     }
 }
 
-/// A write encoded by [`Display::stage_write`], ready to send.
+/// A write encoded into the request buffer by [`Display::stage_write`],
+/// ready to send.
 ///
-/// It holds the display, so nothing can be staged over it while it lives.
+/// It borrows the display, so no other request can be made while it lives;
+/// drop it, or call [`into_display`](Self::into_display), to make the next
+/// one.
 pub struct Staged<'a, 'd, M: RawMutex, TX: IoWrite> {
     display: &'a mut Display<'d, M, TX>,
     len: usize,
@@ -415,34 +422,65 @@ pub struct Staged<'a, 'd, M: RawMutex, TX: IoWrite> {
 }
 
 impl<'a, 'd, M: RawMutex, TX: IoWrite> Staged<'a, 'd, M, TX> {
-    /// Sends the write and waits for its acknowledgement.
+    /// Sends the write and waits for the display to acknowledge it.
     ///
-    /// Each call sends it again, so a send that was cancelled, as by a
-    /// timeout, can be retried without encoding anything.
+    /// Each call sends the write again, so after a timeout cancels a send,
+    /// calling `send` again retries the write without encoding it again.
     ///
     /// # Errors
     ///
-    /// [`Error::NotRunning`] and [`Error::Io`].
+    /// - [`Error::NotRunning`] if the runner has stopped.
+    /// - [`Error::Io`] if the transport fails to write the request.
+    ///
+    /// # Cancel safety
+    ///
+    /// If the future is dropped while it waits for the acknowledgement, the
+    /// write can be sent again right away. If the display acknowledges the
+    /// cancelled send late, the next send takes that acknowledgement as its
+    /// own, and its own acknowledgement reaches the router as
+    /// [`Fault::UnmatchedAck`]; see
+    /// [Timeouts and cancellation](crate#timeouts-and-cancellation).
     pub async fn send(&mut self) -> Result<(), Error<TX::Error>> {
         self.display.transfer(self.expect, self.len).await.map(|_| ())
     }
 
-    /// The display back, to stage the next request once this one is sent.
-    /// Staging over a write not sent yet replaces it.
+    /// Ends the staged write and returns the display it borrows.
     pub fn into_display(self) -> &'a mut Display<'d, M, TX> {
         self.display
     }
 }
 
 impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
-    /// Reads the display's frames into `buf`, chunk by chunk, until the
-    /// transport fails. Answers go to the [`Display`] request waiting for
-    /// them, uploads to `router`, and faults, which the runner drops and
-    /// carries on after, to [`Router::fault`].
+    /// Reads the display's frames until the transport fails.
+    ///
+    /// Each answer goes to the [`Display`] request waiting for it. Uploads go
+    /// to `router`'s [`route`](Router::route), and each frame the runner
+    /// drops goes to its [`fault`](Router::fault); neither stops the runner.
+    ///
+    /// Each read from the transport goes into `buf`, so its length is the
+    /// most one read can return; the frames themselves are collected in the
+    /// [`Resources`]. `buf` must not be empty: `embedded-io-async` lets a
+    /// read into an empty buffer return 0 bytes, which `run` takes as the end
+    /// of the input.
+    ///
+    /// While `run` is not being polled, requests wait. Once it returns, or
+    /// its future is dropped, new requests fail with [`Error::NotRunning`]
+    /// until it is called again, but a request that was already waiting
+    /// keeps waiting until it is cancelled.
     ///
     /// # Errors
     ///
-    /// [`RunError`] once the transport fails; it never returns otherwise.
+    /// - [`RunError::UnexpectedEof`] if the transport's `read` returns 0
+    ///   bytes.
+    /// - [`RunError::Io`] if the transport's `read` fails.
+    ///
+    /// `run` only returns with one of these errors.
+    ///
+    /// # Cancel safety
+    ///
+    /// Dropping the future loses nothing the runner has read: a frame it was
+    /// collecting is kept for the next call. Bytes can only be lost inside
+    /// the transport's `read`, if it loses them when cancelled.
     pub async fn run<R: Router + ?Sized>(&mut self, buf: &mut [u8], router: &mut R) -> Result<!, RunError<RX::Error>> {
         let _guard = RunGuard::new(self.shared);
         loop {
@@ -459,7 +497,7 @@ impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
                         router.fault(Fault::Frame(error));
                         rest
                     }
-                    Feed::Frame(content, rest) => {
+                    Feed::Content(content, rest) => {
                         receive(self.shared, self.reply_buf, content, router);
                         rest
                     }
@@ -474,11 +512,11 @@ impl<M: RawMutex, RX: IoRead> Runner<'_, M, RX> {
 fn receive<M: RawMutex, R: Router + ?Sized>(
     shared: &Shared<M>,
     reply_buf: &Mutex<M, [u8]>,
-    content: &[u8],
+    content: Content<'_>,
     router: &mut R,
 ) {
     let state = &shared.state;
-    let (addr, len, data) = match Response::from_content(content) {
+    let (addr, len, data) = match Response::decode(content) {
         Err(error) => return router.fault(Fault::Frame(error)),
         Ok(Response::Ack(space)) => {
             let expect = Expect::Ack(space);
@@ -494,7 +532,7 @@ fn receive<M: RawMutex, R: Router + ?Sized>(
     // Are we waiting for it? Then the read decodes it, and says if it is
     // not as long as asked.
     if let Some((_, seq)) = state.lock(|s| s.pending.take_if(|(e, _)| *e == expect)) {
-        reply_buf.lock(|reply| reply[..data.len()].copy_from_slice(data));
+        reply_buf.lock(|reply| reply[..data.len()].copy_from_slice(&data));
         shared.replied.signal((seq, data.len()));
     }
     // Or the late reply to a read nobody waits for any more?
@@ -507,7 +545,7 @@ fn receive<M: RawMutex, R: Router + ?Sized>(
     // Or an upload.
     else if data.len() != usize::from(len) * unit(addr) {
         router.fault(Fault::BadLength(addr, len));
-    } else if let Err(error) = router.route(Upload::new(addr, len, data)) {
+    } else if let Err(error) = router.route(Upload::new(addr, len, &data)) {
         router.fault(Fault::Route(error));
     }
 }
