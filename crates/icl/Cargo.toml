@@ -3,6 +3,7 @@ name = "degus-icl"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Builds DWIN T5L ICL (DGUS_3) icon libraries"
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "degus-sim"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Simulates a DWIN T5L display running a DWIN_SET"
 
 [dependencies]

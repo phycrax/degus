@@ -3,6 +3,7 @@ name = "degus-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "The degus command: runs a DWIN_SET on a simulated DWIN T5L display"
 
 [[bin]]

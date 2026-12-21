@@ -3,6 +3,7 @@ name = "degus-controls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Builds DWIN T5L touch (13) and display variable (14) configuration files"
 
 [dependencies]

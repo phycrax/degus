@@ -3,6 +3,7 @@ name = "degus-sim-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "A simulated DWIN T5L display in an eframe app: UART, touch screen and speaker"
 
 [dependencies]
