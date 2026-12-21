@@ -44,10 +44,10 @@ cargo_test() {
 
 cargo_test
 
-# The crates that run on the firmware, without std.
+# The crate that runs on the firmware, without std.
 no_std_check() {
-  cargo check -p degus-codec -p degus-driver --target=thumbv6m-none-eabi "$@"
-  cargo clippy -p degus-codec -p degus-driver --target=thumbv6m-none-eabi "$@"
+  cargo check -p degus-codec --target=thumbv6m-none-eabi "$@"
+  cargo clippy -p degus-codec --target=thumbv6m-none-eabi "$@"
 }
 no_std_check
 no_std_check --all-features

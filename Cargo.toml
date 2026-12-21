@@ -23,8 +23,6 @@ degus-wae = { path = "crates/wae" }
 
 crc = "3.4"
 defmt = "1.2"
-embassy-sync = "0.9"
-embedded-io-async = "0.7"
 hex-literal = "1.1"
 serde = { version = "1.0", default-features = false }
 thiserror = "2.0"
