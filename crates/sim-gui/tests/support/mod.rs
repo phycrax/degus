@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
-use degus_codec::{Accumulator, Address, Crc, Feed, MAX_CONTENT, MAX_FRAME, Request};
+use degus_codec::{Accumulator, Address, Crc, Feed, MAX_FRAME, Request};
 use degus_set::config::Config;
 use degus_set::controls::{Area, IconVar, KeyCode, Point, Touch};
 use degus_set::icl::image::{DynamicImage, Rgb, RgbImage};
@@ -96,13 +96,11 @@ pub fn full_hd() -> DwinSet {
 
 /// A frame from the host writing `words` from `vp` on.
 pub fn write_frame(vp: u16, words: &[u16]) -> Vec<u8> {
-    let data: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
-    let request = Request::Write {
-        addr: Address::Vp(vp),
-        data: &data,
-    };
     let mut buf = [0; MAX_FRAME];
-    request.encode(&mut buf, Crc::off()).unwrap().to_vec()
+    let frame = Request::write(&mut buf, Address::Vp(vp))
+        .and_then(|frame| frame.push(words))
+        .and_then(|frame| frame.build(Crc::off()));
+    frame.unwrap().to_vec()
 }
 
 /// What an ack frame carries.
@@ -130,7 +128,7 @@ impl Host {
         let mut reader = uart.try_clone().unwrap();
         let (sender, frames) = channel();
         std::thread::spawn(move || {
-            let mut frames = Accumulator::new([0u8; MAX_CONTENT], Crc::off());
+            let mut frames = Accumulator::new([0u8; MAX_FRAME], Crc::off());
             let mut buf = [0u8; 256];
             loop {
                 let n = reader.read(&mut buf).unwrap();
@@ -142,7 +140,7 @@ impl Host {
                 loop {
                     input = match frames.feed(input) {
                         Feed::Consumed => break,
-                        Feed::Frame(content, rest) => {
+                        Feed::Content(content, rest) => {
                             let _ = sender.send(Some(content.to_vec()));
                             rest
                         }

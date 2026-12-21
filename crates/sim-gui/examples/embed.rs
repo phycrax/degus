@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
-use degus_codec::{Accumulator, Address, Crc, Feed, MAX_CONTENT, MAX_FRAME, Request, Response};
+use degus_codec::{Accumulator, Address, Crc, Feed, MAX_FRAME, Request, Response};
 use degus_set::config::Config;
 use degus_set::controls::{Area, DataVar, KeyCode, Point, Touch, rgb565};
 use degus_set::font::{BitmapGlyph, MultiSizeBitmapFont};
@@ -93,12 +93,11 @@ fn host(uart: Uart, counter: Arc<AtomicU16>) -> std::io::Result<()> {
     std::thread::spawn(move || {
         let mut buf = [0u8; MAX_FRAME];
         for value in 1u16.. {
-            let write = Request::Write {
-                addr: Address::Vp(COUNTER_VP),
-                data: &value.to_be_bytes(),
-            };
-            let frame = write.encode(&mut buf, Crc::off()).unwrap();
-            if writer.write_all(frame).is_err() {
+            let frame = Request::write(&mut buf, Address::Vp(COUNTER_VP))
+                .and_then(|frame| frame.push(&value))
+                .and_then(|frame| frame.build(Crc::off()))
+                .unwrap();
+            if writer.write_all(&frame).is_err() {
                 return;
             }
             counter.store(value, Ordering::Relaxed);
@@ -107,22 +106,22 @@ fn host(uart: Uart, counter: Arc<AtomicU16>) -> std::io::Result<()> {
     });
     let mut reader = uart;
     std::thread::spawn(move || {
-        let mut frames = Accumulator::new([0u8; MAX_CONTENT], Crc::off());
+        let mut frames = Accumulator::new([0u8; MAX_FRAME], Crc::off());
         let mut buf = [0u8; 256];
         while let Ok(n @ 1..) = reader.read(&mut buf) {
             let mut input = &buf[..n];
             loop {
                 input = match frames.feed(input) {
                     Feed::Consumed => break,
-                    Feed::Frame(content, rest) => {
+                    Feed::Content(content, rest) => {
                         // Acks to the counter's writes aren't worth printing.
                         if let Ok(Response::Data {
                             addr: Address::Vp(vp),
                             data,
                             ..
-                        }) = Response::from_content(content)
+                        }) = Response::decode(content)
                         {
-                            println!("the display uploads VP {vp:#06X}: {data:02X?}");
+                            println!("the display uploads VP {vp:#06X}: {:02X?}", &*data);
                         }
                         rest
                     }
